@@ -286,3 +286,6 @@
 
 #define DEFAULT_RAW_BUFFER MEM(MEM(0x37930 + 0x30))     /*0xfe1a3d6c how much do we have allocated? */
 #define DEFAULT_RAW_BUFFER_SIZE 8*1024*1024     /* is this really overwritten by other code? needs some investigation */
+
+/* arrow/SET shortcuts in LiveView are toggled with DISP, as on 600D */
+#define ARROW_MODE_TOGGLE_KEY "DISP"

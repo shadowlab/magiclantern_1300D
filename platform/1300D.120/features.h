@@ -61,16 +61,16 @@
 //#undef FEATURE_RACK_FOCUS
 //#undef FEATURE_FOCUS_STACKING
 #undef FEATURE_GHOST_IMAGE // No way to pick image but works.
-#undef FEATURE_SET_MAINDIAL // Set taken over by Q
-#undef FEATURE_PLAY_EXPOSURE_FUSION
-#undef FEATURE_PLAY_COMPARE_IMAGES
-#undef FEATURE_PLAY_TIMELAPSE
-#undef FEATURE_PLAY_EXPOSURE_ADJUST
-#undef FEATURE_QUICK_ZOOM
-#undef FEATURE_QUICK_ERASE
-#undef FEATURE_LV_FOCUS_BOX_FAST
-#undef FEATURE_LV_FOCUS_BOX_SNAP
-#undef FEATURE_ARROW_SHORTCUTS
+//#undef FEATURE_SET_MAINDIAL // enabled: PLAY actions use Left/Right on 1300D (tweaks.c)
+//#undef FEATURE_PLAY_EXPOSURE_FUSION // enabled
+//#undef FEATURE_PLAY_COMPARE_IMAGES // enabled
+//#undef FEATURE_PLAY_TIMELAPSE // enabled
+//#undef FEATURE_PLAY_EXPOSURE_ADJUST // enabled
+//#undef FEATURE_QUICK_ZOOM // enabled
+#undef FEATURE_QUICK_ERASE // needs SET+Trash; 1300D has no Trash button event
+//#undef FEATURE_LV_FOCUS_BOX_FAST // enabled
+//#undef FEATURE_LV_FOCUS_BOX_SNAP // enabled
+//#undef FEATURE_ARROW_SHORTCUTS // enabled
 #undef FEATURE_MAGIC_ZOOM_FULL_SCREEN // https://bitbucket.org/hudson/magic-lantern/issue/2272/full-screen-magic-zoom-is-garbled-on-700d
 
 //#define FEATURE_EYEFI_TRICKS
