@@ -913,6 +913,7 @@ audio_reg_dump_once()
 int mic_inserted = -1;
 PROP_HANDLER( PROP_MIC_INSERTED )
 {
+#ifndef CONFIG_NO_MIC_JACK
     if (mic_inserted != -1)
         {
             NotifyBox(2000,
@@ -921,6 +922,7 @@ PROP_HANDLER( PROP_MIC_INSERTED )
                       "connected" :
                       "disconnected");
         }
+#endif
     
     mic_inserted = buf[0];
     

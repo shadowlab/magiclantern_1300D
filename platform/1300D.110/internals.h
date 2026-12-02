@@ -179,3 +179,7 @@
 
 /** 256 MB of RAM (ML's Free Memory map assumes 512 MB by default) **/
 #define CONFIG_RAM_SIZE_MB 256
+
+/** No external microphone jack. PROP_MIC_INSERTED still fires (e.g. when
+ *  a picture is taken in LiveView), so don't show "Microphone connected" **/
+#define CONFIG_NO_MIC_JACK
