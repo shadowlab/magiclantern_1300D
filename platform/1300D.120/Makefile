@@ -19,7 +19,7 @@ RESTARTSTART = 0xC80000
 ML_BOOT_OBJ = boot-d45-ch.o
 ML_SRC_EXTRA_OBJS = $(BUILD_DIR)/reloc.o
 
-ML_SRC_EXTRA_OBJS += function_overrides.o
+ML_SRC_EXTRA_OBJS += $(BUILD_DIR)/function_overrides.o
 
 # 1300D_101.sym is to long
 ML_MODULES_SYM_NAME=t6_$(FW_VERSION).sym
