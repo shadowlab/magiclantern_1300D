@@ -1,12 +1,11 @@
 #include "all_features.h"
 /* Can't Be Implemented */
 #undef FEATURE_FORCE_LIVEVIEW // Already Live View
-#undef FEATURE_MLU // No Mirror
+#undef FEATURE_MLU // 1300D has no mirror lockup custom function; get_mlu/set_mlu are stubs (cfn.c)
 #undef FEATURE_MLU_HANDHELD
 #undef FEATURE_STICKY_DOF // No DOF button
 #undef FEATURE_IMAGE_EFFECTS // DigicV new effects check "Art Filter"
 #undef FEATURE_INTERMEDIATE_ISO_PHOTO_DISPLAY // Well.. it will work in 1 mode
-#undef FEATURE_AF_PATTERNS // No regular AF
 #undef FEATURE_VOICE_TAGS // Just to be sure
 //#undef FEATURE_SHUTTER_FINE_TUNING //It works! Timer values are not applied until you press record (this is normal for EOSM)
 
@@ -59,8 +58,6 @@
 
 
 /* Some Hope Yet */
-#undef FEATURE_TRAP_FOCUS
-#undef FEATURE_FOLLOW_FOCUS
 //#undef FEATURE_RACK_FOCUS
 //#undef FEATURE_FOCUS_STACKING
 #undef FEATURE_GHOST_IMAGE // No way to pick image but works.
