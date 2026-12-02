@@ -34,7 +34,7 @@
 #define FEATURE_EXPO_OVERRIDE
 //#undef FEATURE_EXPO_OVERRIDE
 #undef FEATURE_LV_ZOOM_SETTINGS
-#undef FEATURE_EXPO_ISO
+//#undef FEATURE_EXPO_ISO // re-enabled: fits in the 576K reserved area
 
 
 
