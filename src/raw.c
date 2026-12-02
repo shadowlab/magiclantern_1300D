@@ -357,13 +357,12 @@ static int get_default_white_level()
 #endif
 
 #ifdef CONFIG_1300D
-	// PLACEHOLDER DATA FROM 600D TO BUILD HELLOWORLD
-        //~ { "Canon EOS 1300D", 0, 0x3510,
-        //~ { 6461,-907,-882,-4300,12184,2378,-819,1944,5931 } },
+    //~ { "Canon EOS 1300D", 0, 0x37c2,
+    //~ { 6939,-1016,-866,-4428,12473,2177,-1175,2178,6162 } },
     #define CAM_COLORMATRIX1                       \
-      6461, 10000,     -907, 10000,    -882, 10000,\
-    -4300, 10000,    12184, 10000,    2378, 10000, \
-     -819, 10000,     1944, 10000,    5931, 10000
+      6939, 10000,    -1016, 10000,    -866, 10000,\
+    -4428, 10000,    12473, 10000,    2177, 10000, \
+    -1175, 10000,     2178, 10000,    6162, 10000
 #endif
 
 #ifdef CONFIG_70D
@@ -1129,7 +1128,8 @@ int raw_update_params_work()
         height--;
         #endif
 
-        #if defined(CONFIG_550D) || defined(CONFIG_60D) || defined(CONFIG_600D)
+        /* 1300D: same 5344x3516 sensor layout as 550D/600D/60D (LibRaw: left 142, top 51) */
+        #if defined(CONFIG_550D) || defined(CONFIG_60D) || defined(CONFIG_600D) || defined(CONFIG_1300D)
         skip_left = 142;
         skip_top = 52;
         #endif
