@@ -14,8 +14,15 @@ MAIN_FIRMWARE_ADDR = 0xFE0C0000
 PLATFORM_ARCH = armv5te
 
 # Load ML at the end of the AllocateMemory pool
-# Default 0x2D0000 - 0xD00000, patched to 0x2D0000 - 0xC80000 (512K for us).
-RESTARTSTART = 0xC80000
+# Default 0x2D0000 - 0xD00000, patched to 0x2D0000 - 0xC70000 (576K for us,
+# same as 600D). Must be 64K aligned: boot-d45-ch.c patches the pool end to
+# RESTARTSTART & 0xFF0000. Keep HIJACK_CACHE_HACK_BSS_END_INSTR in consts.h
+# in sync.
+RESTARTSTART = 0xC70000
+
+# Fail the link if code + BSS would run past the original pool end;
+# otherwise this only shows up as a crash at boot.
+CFLAGS_PLATFORM += -DML_RESERVED_END=0xD00000
 ML_BOOT_OBJ = boot-d45-ch.o
 ML_SRC_EXTRA_OBJS = $(BUILD_DIR)/reloc.o
 
