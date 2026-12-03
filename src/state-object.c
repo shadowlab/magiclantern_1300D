@@ -357,7 +357,7 @@ static void evf_log_task()
     }
 
     NotifyBox(2000, "EVF log: recording...");
-    FILE* f = FIO_CreateFile("ML/LOGS/EVFSTATE.LOG");
+    FILE* f = FIO_CreateFile("ML/EVFSTATE.LOG");
     if (!f)
     {
         NotifyBox(3000, "EVF log: file error");
@@ -385,7 +385,7 @@ static void evf_log_task()
     raw_lv_release();
 
     FIO_CloseFile(f);
-    NotifyBox(3000, "EVF log saved: ML/LOGS/EVFSTATE.LOG");
+    NotifyBox(3000, "EVF log saved: ML/EVFSTATE.LOG");
 }
 
 static MENU_SELECT_FUNC(evf_log_select)
@@ -397,7 +397,7 @@ static struct menu_entry evf_log_menu[] = {
     {
         .name   = "Log EVF states",
         .select = evf_log_select,
-        .help   = "Porting aid: logs LiveView state changes to ML/LOGS/EVFSTATE.LOG.",
+        .help   = "Porting aid: logs LiveView state changes to ML/EVFSTATE.LOG.",
         .help2  = "Start LiveView, select this, then close the menu and wait ~6 s.",
     },
 };
