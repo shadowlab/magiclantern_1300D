@@ -1242,8 +1242,9 @@ silent_pic_take_lv(int interactive)
             ok = silent_pic_save_file(&local_raw_info);
             sp_trace("saved", i, ok);
             {
-                extern int dng_save_error, dng_save_error_ret;
+                extern int dng_save_error, dng_save_error_ret, dng_save_path;
                 sp_trace(image_file_name, dng_save_error, dng_save_error_ret);
+                sp_trace("raw write path (0 single, 1 chunks, 2 bounce)", dng_save_path, 0);
                 sp_trace("frame_size / buffer", local_raw_info.frame_size, (int)local_raw_info.buffer);
             }
             if (!ok) break;

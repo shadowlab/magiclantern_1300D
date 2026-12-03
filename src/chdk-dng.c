@@ -738,6 +738,57 @@ static void create_thumbnail(struct raw_info * raw_info)
 int dng_save_error = 0;
 int dng_save_error_ret = 0;
 
+/* which path wrote the raw data: 0 = single write, 1 = chunked, 2 = bounce buffer */
+int dng_save_path = 0;
+
+#define DNG_WRITE_CHUNK (512*1024)
+
+/* Write a large buffer; if the single write is refused (seen on 1300D with
+ * Shoot memory buffers), retry in smaller chunks, then via a bounce buffer
+ * allocated from fio_malloc. Returns number of bytes written. */
+static int write_large(FILE* fd, char* buf, int size)
+{
+    dng_save_path = 0;
+    int ret = write(fd, buf, size);
+    if (ret == size) return size;
+
+    int done = (ret > 0) ? ret : 0;
+
+    /* smaller chunks, directly from the buffer */
+    dng_save_path = 1;
+    while (done < size)
+    {
+        int n = MIN(size - done, DNG_WRITE_CHUNK);
+        int r = write(fd, buf + done, n);
+        if (r != n)
+        {
+            if (r > 0) done += r;
+            break;
+        }
+        done += n;
+    }
+    if (done == size) return size;
+
+    /* bounce buffer from fio_malloc (same pool as the DNG header) */
+    dng_save_path = 2;
+    char* bounce = umalloc(DNG_WRITE_CHUNK);
+    if (!bounce) return done;
+    while (done < size)
+    {
+        int n = MIN(size - done, DNG_WRITE_CHUNK);
+        memcpy(bounce, buf + done, n);
+        int r = write(fd, bounce, n);
+        if (r != n)
+        {
+            if (r > 0) done += r;
+            break;
+        }
+        done += n;
+    }
+    ufree(bounce);
+    return done;
+}
+
 static int32_t write_dng(FILE* fd, struct raw_info * raw_info) 
 {
     create_dng_header(raw_info);
@@ -754,7 +805,7 @@ static int32_t write_dng(FILE* fd, struct raw_info * raw_info)
         {
             reverse_bytes_order(UNCACHEABLE(rawadr), camera_sensor.raw_size);
         }
-        if ((ret = write(fd, UNCACHEABLE(rawadr), camera_sensor.raw_size)) != camera_sensor.raw_size) { dng_save_error = 4; dng_save_error_ret = ret; return 0; }
+        if ((ret = write_large(fd, UNCACHEABLE(rawadr), camera_sensor.raw_size)) != camera_sensor.raw_size) { dng_save_error = 4; dng_save_error_ret = ret; return 0; }
 
         free_dng_header();
     }
