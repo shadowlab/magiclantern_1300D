@@ -352,8 +352,9 @@ static int handle_av_short_for_menu(struct event* event) {
     #ifdef CONFIG_EVF_STATE_DEBUG_LOG
     if (event->type == 0 && event->param == 0x61)
     {
-        printf("[av] arg %x status %d idle %d gui_state %d menu %d\n",
-            event->arg, bgmt_av_status, is_idle, gui_state, gui_menu_shown());
+        printf("[av] arg %x obj %x mode %d status %d idle %d gui_state %d menu %d\n",
+            event->arg, event->obj ? *(int*)(event->obj) : 0, shooting_mode,
+            bgmt_av_status, is_idle, gui_state, gui_menu_shown());
     }
     #endif
 
