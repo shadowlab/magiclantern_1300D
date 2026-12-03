@@ -458,6 +458,9 @@ static GUARDED_BY(mem_sem) struct
 /* used to know when allocation was done */
 static struct semaphore *srm_alloc_sem = 0;
 
+/* set while srm_alloc_internal waits for an answer from RscMgr */
+static volatile int srm_waiting = 0;
+
 /* how long to wait for Canon's RscMgr to answer one SRM request (ms);
  * a request that can't be served is dropped silently, so this is also
  * the time it takes to detect that SRM memory is exhausted */
@@ -470,6 +473,14 @@ static REQUIRES(RscMgr)
 void srm_malloc_cbr(void** dst_ptr, void* raw_buffer, uint32_t raw_buffer_size)
 {
     //printf("srm_malloc_cbr(%x, %x, %x)\n", dst_ptr, raw_buffer, raw_buffer_size);
+
+    if (!srm_waiting)
+    {
+        /* late answer: the requester timed out and is no longer waiting;
+         * give the buffer back, otherwise Canon keeps its BUSY screen up */
+        SRM_FreeMemoryResourceFor1stJob(raw_buffer, 0, 0);
+        return;
+    }
 
     /* we can't tell how much to allocate; the allocator tells us */
     /* the value is hardcoded in consts.h, for speed (probing is very slow) */
@@ -525,8 +536,10 @@ void srm_alloc_internal()
     for (int i = 0; i < COUNT(srm_buffers); i++)
     {
         /* allocate a large contiguous buffer, normally used for RAW photo capture */
+        srm_waiting = 1;
         SRM_AllocateMemoryResourceFor1stJob(srm_malloc_cbr, &srm_buffers[i].buffer);
         int err = take_semaphore_nc(srm_alloc_sem, SRM_ALLOC_TIMEOUT);
+        srm_waiting = 0;
 
         if (err)
         {

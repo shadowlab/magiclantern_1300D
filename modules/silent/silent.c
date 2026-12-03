@@ -1060,6 +1060,12 @@ silent_pic_take_lv(int interactive)
         /* allocate only one frame in simple and slitscan modes */
         case SILENT_PIC_MODE_SIMPLE:
         case SILENT_PIC_MODE_SLITSCAN:
+            /* a single LiveView frame usually fits in Shoot memory; prefer it,
+             * because SRM requests may be held back by Canon while the shutter
+             * is half-pressed (1300D), leaving the BUSY screen on */
+            hSuite2 = shoot_malloc_suite_contig(((raw_info.frame_size + 255) & ~255) + 64);
+            if (hSuite2) break;
+            /* fall through */
         case SILENT_PIC_MODE_FULLRES_LV:
             hSuite1 = srm_malloc_suite(1);
             break;
