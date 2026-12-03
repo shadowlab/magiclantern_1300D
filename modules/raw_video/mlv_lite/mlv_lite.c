@@ -2871,7 +2871,14 @@ void process_frame(int next_fullsize_buffer_pos)
     else
     {
         /* card too slow */
-        printf("[rec] no free slot (card too slow)\n");
+        {
+            int st[8] = {0};
+            for (int i = 0; i < total_slot_count; i++)
+                st[slots[i].status & 7]++;
+            printf("[rec] no free slot: frame %d, %d slots, status 0..6: %d %d %d %d %d %d %d\n",
+                frame_count, total_slot_count, st[0], st[1], st[2], st[3], st[4], st[5], st[6]);
+            printf("[rec] slot0 %x size %x, wq %d..%d\n", slots[0].ptr, slots[0].size, writing_queue_head, writing_queue_tail);
+        }
         buffer_full = 1;
         return;
     }

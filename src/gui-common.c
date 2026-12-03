@@ -349,6 +349,13 @@ static int handle_av_short_for_menu(struct event* event) {
     unsigned int dt = 0;
     unsigned int is_idle = (gui_menu_shown() || gui_state == GUISTATE_IDLE);
     bgmt_av_status = update_bgmt_av_status(event);
+    #ifdef CONFIG_EVF_STATE_DEBUG_LOG
+    if (event->type == 0 && event->param == 0x61)
+    {
+        printf("[av] arg %x status %d idle %d gui_state %d menu %d\n",
+            event->arg, bgmt_av_status, is_idle, gui_state, gui_menu_shown());
+    }
+    #endif
 
     /* Assumes that the press event is fired only once 
      * even if the button is held
