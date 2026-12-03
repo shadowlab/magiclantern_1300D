@@ -573,6 +573,10 @@ int handle_common_events_by_feature(struct event * event)
     if (handle_follow_focus_save_restore(event) == 0) return 0;
     #endif
     
+    #ifdef CONFIG_LV_ZOOM_OUT_KEY
+    if (handle_lv_zoom_out_key(event) == 0) return 0;
+    #endif
+
     #ifdef FEATURE_LV_ZOOM_SETTINGS
     if (handle_zoom_x5_x10(event) == 0) return 0;
     #endif
