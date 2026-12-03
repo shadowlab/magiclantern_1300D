@@ -1501,8 +1501,9 @@ void realloc_buffers()
     /* 1300D: leave some shoot memory free for the raw preview buffer
      * (display filter, ~675 kB); otherwise the generic malloc falls back
      * to SRM, which brings up Canon's BUSY screen */
-    /* (test: 8 MB, in case Canon itself needs some shoot memory in movie LiveView) */
-    struct memSuite * headroom = cam_1300d_any ? shoot_malloc_suite(8 * 1024 * 1024) : 0;
+    /* (test: 32 MB - Canon still shows BUSY with 8 MB left free in movie LiveView) */
+    struct memSuite * headroom = cam_1300d_any ? shoot_malloc_suite(32 * 1024 * 1024) : 0;
+    printf("Left free for Canon: %s\n", headroom ? format_memory_size(headroom->size) : "none");
     shoot_mem_suite = shoot_malloc_suite(0);
     if (headroom) shoot_free_suite(headroom);
     /* 1300D: holding the SRM buffers in LiveView leaves Canon's BUSY screen up
