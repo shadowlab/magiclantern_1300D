@@ -627,7 +627,7 @@ void srm_free_internal()
 REQUIRES(mem_sem)
 struct memSuite * _srm_malloc_suite(int num_requested_buffers)
 {
-    printf("srm_malloc_suite(%d)... task %s\n", num_requested_buffers, get_current_task_name());
+    printf("srm_malloc_suite(%d)...\n", num_requested_buffers);
 
     /* alloc from operating system, if needed */
     srm_alloc_internal();

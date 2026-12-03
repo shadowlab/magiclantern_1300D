@@ -48,16 +48,6 @@ static CONFIG_INT( "silent.pic.mode", silent_pic_mode, 0 );
 static CONFIG_INT( "silent.pic.slitscan.mode", silent_pic_slitscan_mode, 0 );
 static CONFIG_INT( "silent.pic.fullres.trigger", silent_pic_fullres_trigger_mode, 0 );
 static CONFIG_INT( "silent.pic.file_format", silent_pic_file_format, 0 );
-
-/* temporary 1300D porting aid: trace the capture steps to ML/SILENT.LOG */
-static volatile int sp_vsync_calls = 0;
-static void sp_trace(const char* step, int a, int b)
-{
-    FILE* f = FIO_CreateFileOrAppend("ML/SILENT.LOG");
-    if (!f) return;
-    my_fprintf(f, "%d %s %d %d\n", get_ms_clock(), step, a, b);
-    FIO_CloseFile(f);
-}
 #define SILENT_PIC_MODE_SIMPLE 0
 #define SILENT_PIC_MODE_BURST 1
 #define SILENT_PIC_MODE_BURST_END_TRIGGER 2
@@ -905,7 +895,6 @@ static void FAST silent_pic_raw_slitscan_vsync()
 static unsigned int silent_pic_raw_vsync(unsigned int ctx)
 {
     if (!sp_running) return 0;
-    sp_vsync_calls++;
     if (!sp_buffer_count) { sp_running = 0; return 0; };
     if (!raw_lv_settings_still_valid()) { sp_running = 0; return 0; }
     
@@ -1010,15 +999,10 @@ silent_pic_take_lv(int interactive)
     wait_lv_frames(3);
  
     /* get image resolution, white level etc */
-    sp_trace("start mode/format", silent_pic_mode, silent_pic_file_format);
     if (!raw_update_params())
     {
-        sp_trace("raw_update_params failed", 0, 0);
         goto cleanup;
     }
-    sp_trace("raw size", raw_info.width, raw_info.height);
-    sp_trace("black / white", raw_info.black_level, raw_info.white_level);
-    sp_trace("movie / dispsize", is_movie_mode(), lv_dispsize);
 
     /* allocate RAM */
     /* we do this step first to block the shutter asap */
@@ -1078,7 +1062,6 @@ silent_pic_take_lv(int interactive)
             break;
     }
 
-    sp_trace("allocated", (int)hSuite1, (int)hSuite2);
     if (!hSuite1 && !hSuite2)
     {
         /* could not allocate any memory */
@@ -1157,8 +1140,6 @@ silent_pic_take_lv(int interactive)
     struct raw_info local_raw_info = raw_info;
 
     /* the actual grabbing the image(s) will happen from silent_pic_raw_vsync */
-    sp_trace("buffers / waiting for frames", sp_buffer_count, sp_max_frames);
-    sp_vsync_calls = 0;
     sp_running = 1;
     while (sp_running)
     {
@@ -1200,18 +1181,14 @@ silent_pic_take_lv(int interactive)
         }
     }
 
-    sp_trace("frames captured / vsync calls", sp_num_frames, sp_vsync_calls);
-
     /* get metadata (same for all pictures in this set) */
     silent_capture_lv_metadata();
-    sp_trace("metadata ok", lv, 0);
 
     /* save the image(s) to card */
     if (1)
     {
         /* this will take a while; pause the liveview and block the buttons to make sure the user won't do something stupid */
         PauseLiveView();
-        sp_trace("PauseLiveView done", lv, LV_PAUSED);
         gui_uilock(UILOCK_EVERYTHING & ~1); /* everything but shutter */
         int i0 = MAX(0, sp_num_frames - sp_buffer_count);
         
@@ -1242,18 +1219,9 @@ silent_pic_take_lv(int interactive)
             local_raw_info.buffer = sp_frames[i % sp_buffer_count];
             raw_set_preview_rect(raw_info.active_area.x1, raw_info.active_area.y1, raw_info.active_area.x2 - raw_info.active_area.x1, raw_info.active_area.y2 - raw_info.active_area.y1, 0);
             raw_force_aspect_ratio(0, 0);
-            sp_trace("preview", i, (int)local_raw_info.buffer);
             raw_preview_fast_ex(local_raw_info.buffer, (void*)-1, -1, -1, -1);
-            sp_trace("saving", i, 0);
             
             ok = silent_pic_save_file(&local_raw_info);
-            sp_trace("saved", i, ok);
-            {
-                extern int dng_save_error, dng_save_error_ret, dng_save_path;
-                sp_trace(image_file_name, dng_save_error, dng_save_error_ret);
-                sp_trace("raw write path (0 single, 1 chunks, 2 bounce)", dng_save_path, 0);
-                sp_trace("frame_size / buffer", local_raw_info.frame_size, (int)local_raw_info.buffer);
-            }
             if (!ok) break;
             
             if ((get_halfshutter_pressed() || !LV_PAUSED) && i > i0)
@@ -1284,7 +1252,6 @@ silent_pic_take_lv(int interactive)
     }
     
 cleanup:
-    sp_trace("cleanup", 0, 0);
     sp_running = 0;
     sp_buffer_count = 0;
     if (hSuite1) srm_free_suite(hSuite1);

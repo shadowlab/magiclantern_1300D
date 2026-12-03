@@ -734,13 +734,6 @@ static void create_thumbnail(struct raw_info * raw_info)
 //-------------------------------------------------------------------
 // Write DNG header, thumbnail and data to file
 
-/* diagnostics: which step of save_dng failed (0 = none), and what write returned */
-int dng_save_error = 0;
-int dng_save_error_ret = 0;
-
-/* which path wrote the raw data: 0 = single write, 1 = chunked, 2 = bounce buffer */
-int dng_save_path = 0;
-
 #define DNG_WRITE_CHUNK (512*1024)
 
 /* Write a large buffer; if the single write is refused (seen on 1300D with
@@ -748,14 +741,12 @@ int dng_save_path = 0;
  * allocated from fio_malloc. Returns number of bytes written. */
 static int write_large(FILE* fd, char* buf, int size)
 {
-    dng_save_path = 0;
     int ret = write(fd, buf, size);
     if (ret == size) return size;
 
     int done = (ret > 0) ? ret : 0;
 
     /* smaller chunks, directly from the buffer */
-    dng_save_path = 1;
     while (done < size)
     {
         int n = MIN(size - done, DNG_WRITE_CHUNK);
@@ -770,7 +761,6 @@ static int write_large(FILE* fd, char* buf, int size)
     if (done == size) return size;
 
     /* bounce buffer from fio_malloc (same pool as the DNG header) */
-    dng_save_path = 2;
     char* bounce = umalloc(DNG_WRITE_CHUNK);
     if (!bounce) return done;
     while (done < size)
@@ -797,21 +787,16 @@ static int32_t write_dng(FILE* fd, struct raw_info * raw_info)
     if (dng_header_buf)
     {
         create_thumbnail(raw_info);
-        int ret;
-        if ((ret = write(fd, dng_header_buf, dng_header_buf_size)) != dng_header_buf_size) { dng_save_error = 2; dng_save_error_ret = ret; return 0; }
-        if ((ret = write(fd, thumbnail_buf, dng_th_width*dng_th_height*3)) != dng_th_width*dng_th_height*3) { dng_save_error = 3; dng_save_error_ret = ret; return 0; }
+        if (write(fd, dng_header_buf, dng_header_buf_size) != dng_header_buf_size) return 0;
+        if (write(fd, thumbnail_buf, dng_th_width*dng_th_height*3) != dng_th_width*dng_th_height*3) return 0;
 
         if (!is_lossless_jpeg(raw_info))
         {
             reverse_bytes_order(UNCACHEABLE(rawadr), camera_sensor.raw_size);
         }
-        if ((ret = write_large(fd, UNCACHEABLE(rawadr), camera_sensor.raw_size)) != camera_sensor.raw_size) { dng_save_error = 4; dng_save_error_ret = ret; return 0; }
+        if (write_large(fd, UNCACHEABLE(rawadr), camera_sensor.raw_size) != camera_sensor.raw_size) return 0;
 
         free_dng_header();
-    }
-    else
-    {
-        dng_save_error = 1;
     }
     return 1;
 }
@@ -837,10 +822,8 @@ int save_dng(char* filename, struct raw_info * raw_info)
     raw_info->jpeg.height = raw_info->height;
     #endif
     
-    dng_save_error = 0;
-    dng_save_error_ret = 0;
     FILE* f = FIO_CreateFile(filename);
-    if (!f) { dng_save_error = 5; return 0; }
+    if (!f) return 0;
     int32_t ok = write_dng(f, raw_info);
     FIO_CloseFile(f);
     if (!ok)

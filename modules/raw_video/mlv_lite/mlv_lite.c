@@ -1499,8 +1499,7 @@ void realloc_buffers()
     /* yes, this may be a bit wasteful, but at least it works */
     /* note: full memory allocation is very slow (1-2 seconds) */
     /* 1300D: leave some shoot memory free for the raw preview buffer
-     * (display filter, ~675 kB); otherwise the generic malloc falls back
-     * to SRM, which brings up Canon's BUSY screen */
+     * (display filter, ~675 kB), which is allocated while recording */
     struct memSuite * headroom = cam_1300d_any ? shoot_malloc_suite_contig(1024 * 1024) : 0;
     shoot_mem_suite = shoot_malloc_suite(0);
     if (headroom) shoot_free_suite(headroom);
@@ -2833,7 +2832,6 @@ void process_frame(int next_fullsize_buffer_pos)
     {
         /* EDMAC too slow */
         NotifyBox(2000, "EDMAC timeout.");
-        printf("[rec] EDMAC timeout\n");
         buffer_full = 1;
         return;
     }
@@ -2879,14 +2877,6 @@ void process_frame(int next_fullsize_buffer_pos)
     else
     {
         /* card too slow */
-        {
-            int st[8] = {0};
-            for (int i = 0; i < total_slot_count; i++)
-                st[slots[i].status & 7]++;
-            printf("[rec] no free slot: frame %d, %d slots, status 0..6: %d %d %d %d %d %d %d\n",
-                frame_count, total_slot_count, st[0], st[1], st[2], st[3], st[4], st[5], st[6]);
-            printf("[rec] slot0 %x size %x, wq %d..%d\n", slots[0].ptr, slots[0].size, writing_queue_head, writing_queue_tail);
-        }
         buffer_full = 1;
         return;
     }
@@ -2927,7 +2917,7 @@ unsigned int FAST raw_rec_vsync_cbr(unsigned int unused)
     panning_update();
 
     if (!RAW_IS_RECORDING) return 0;
-    if (!raw_lv_settings_still_valid()) { printf("[rec] raw settings changed\n"); raw_recording_state = RAW_FINISHING; return 0; }
+    if (!raw_lv_settings_still_valid()) { raw_recording_state = RAW_FINISHING; return 0; }
     if (buffer_full) return 0;
     
     /* double-buffering */
@@ -3369,7 +3359,6 @@ void raw_video_rec_task()
     if (!raw_update_params())
     {
         NotifyBox(5000, "Raw detect error");
-        printf("[rec] raw detect error\n");
         goto cleanup;
     }
 
@@ -3387,13 +3376,11 @@ void raw_video_rec_task()
     if (!total_slot_count)
     {
         NotifyBox(5000, "No memory for recording");
-        printf("[rec] no slots\n");
         goto cleanup;
     }
 
     /* create output file */
     raw_movie_filename = get_next_raw_movie_file_name();
-    printf("[rec] file %s\n", raw_movie_filename ? raw_movie_filename : "(null)");
     if (raw_movie_filename == NULL)
     {
         goto cleanup;
@@ -3403,7 +3390,6 @@ void raw_video_rec_task()
     if (!f)
     {
         NotifyBox(5000, "File create error");
-        printf("[rec] file create error\n");
         goto cleanup;
     }
 
@@ -3428,7 +3414,6 @@ void raw_video_rec_task()
     }
 
     int fps = fps_get_current_x1000();
-    printf("[rec] fps %d, %dx%d, %d slots\n", fps, res_x, res_y, total_slot_count);
     if (fps == 0)
         goto cleanup;
 
@@ -3450,7 +3435,6 @@ void raw_video_rec_task()
     {
         if (buffer_full)
         {
-            printf("[rec] buffer full\n");
             goto abort_and_check_early_stop;
         }
         
