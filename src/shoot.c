@@ -2455,31 +2455,6 @@ static MENU_UPDATE_FUNC(flash_ae_display)
 }
 #endif
 
-#ifdef CONFIG_LV_ZOOM_OUT_KEY
-/* Cameras where Canon gives the Zoom- (index / AE lock) button no function
- * in magnified LiveView (1300D): use it to step back out of the zoom,
- * x10 -> x5 -> x1. In non-magnified LiveView the key goes to Canon as usual. */
-int handle_lv_zoom_out_key(struct event * event)
-{
-    static int eat_unpress = 0;
-
-    if (event->param == BGMT_UNPRESS_ZOOM_OUT && eat_unpress)
-    {
-        eat_unpress = 0;
-        return 0;
-    }
-
-    if (event->param != BGMT_PRESS_ZOOM_OUT) return 1;
-    if (!lv || RECORDING || gui_menu_shown()) return 1;
-    if (lv_dispsize <= 1) return 1;
-
-    int new_zoom = (lv_dispsize > 5) ? 5 : 1;
-    prop_request_change(PROP_LV_DISPSIZE, &new_zoom, 4);
-    eat_unpress = 1;
-    return 0;
-}
-#endif
-
 #ifdef FEATURE_LV_ZOOM_SETTINGS
 static void zoom_x5_x10_toggle(void* priv, int delta)
 {
@@ -2684,7 +2659,6 @@ int handle_zoom_x5_x10(struct event * event)
     }
     return 1;
 }
-
 
 // called from some prop_handlers (shoot.c and zebra.c)
 void zoom_sharpen_step()

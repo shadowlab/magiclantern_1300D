@@ -186,6 +186,3 @@
 
 // temporary porting aid: Debug menu -> "Log EVF states" (finding the LiveView vsync event)
 #define CONFIG_EVF_STATE_DEBUG_LOG
-
-// Zoom- (index / AE lock) steps out of magnified LiveView (Canon gives it no function there)
-#define CONFIG_LV_ZOOM_OUT_KEY
