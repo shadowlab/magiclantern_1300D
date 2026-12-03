@@ -183,3 +183,6 @@
 /** No external microphone jack. PROP_MIC_INSERTED still fires (e.g. when
  *  a picture is taken in LiveView), so don't show "Microphone connected" **/
 #define CONFIG_NO_MIC_JACK
+
+// temporary porting aid: Debug menu -> "Log EVF states" (finding the LiveView vsync event)
+#define CONFIG_EVF_STATE_DEBUG_LOG

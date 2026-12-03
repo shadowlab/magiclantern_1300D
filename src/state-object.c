@@ -14,6 +14,11 @@
 #include "property.h"
 #include "fps.h"
 #include "module.h"
+#ifdef CONFIG_EVF_STATE_DEBUG_LOG
+#include "menu.h"
+#include "raw.h"
+#include "shoot.h"
+#endif
 
 /* to refactor with CBR */
 extern void _lv_vsync_signal();
@@ -134,6 +139,12 @@ int get_display_is_on_550D() { return display_is_on_550D; }
 static int state_matrix[num_states][num_inputs];
 #endif
 
+#ifdef CONFIG_EVF_STATE_DEBUG_LOG
+/* temporary porting aid: count EvfState transitions, to find the per-frame (vsync) event */
+#define EVF_LOG_DIM 16
+static volatile uint32_t evf_log[EVF_LOG_DIM][EVF_LOG_DIM]; /* [old_state][input] */
+#endif
+
 static int (*StateTransition)(void*,int,int,int,int) = 0;
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-variable"
@@ -145,6 +156,11 @@ static int FAST stateobj_lv_spy(struct state_object * self, int x, int input, in
 #ifdef FEATURE_SHOW_STATE_FPS
     if (self == DISPLAY_STATE) {
         state_matrix[old_state][input]++;
+    }
+#endif
+#ifdef CONFIG_EVF_STATE_DEBUG_LOG
+    if (self == EVF_STATE && old_state < EVF_LOG_DIM && (uint32_t)input < EVF_LOG_DIM) {
+        evf_log[old_state][input]++;
     }
 #endif
 #ifdef CONFIG_550D
@@ -304,6 +320,95 @@ static void state_init(void* unused)
     display_is_on_550D = (DISPLAY_STATEOBJ->current_state != 0);
     #endif
 }
+
+#ifdef CONFIG_EVF_STATE_DEBUG_LOG
+static void evf_log_snapshot(FILE* f, const char* title, int duration_ms)
+{
+    memset((void*)evf_log, 0, sizeof(evf_log));
+    int vs0 = vsync_counter;
+    int t0 = get_ms_clock();
+    msleep(duration_ms);
+    int dt = get_ms_clock() - t0;
+    int vs = vsync_counter - vs0;
+
+    /* copy first, the counters keep running */
+    static uint32_t snap[EVF_LOG_DIM][EVF_LOG_DIM];
+    memcpy(snap, (void*)evf_log, sizeof(snap));
+
+    my_fprintf(f, "\n[%s] %d ms, vsync_func calls: %d\n", title, dt, vs);
+    my_fprintf(f, "state input count (per second)\n");
+    for (int st = 0; st < EVF_LOG_DIM; st++)
+        for (int in = 0; in < EVF_LOG_DIM; in++)
+            if (snap[st][in])
+                my_fprintf(f, "%5d %5d %6d (%d)\n", st, in, snap[st][in], snap[st][in] * 1000 / MAX(dt, 1));
+}
+
+static void evf_log_task()
+{
+    /* wait for the user to close the menu, so LiveView runs normally */
+    for (int i = 0; i < 100 && gui_menu_shown(); i++)
+        msleep(100);
+    msleep(1000);
+
+    if (!lv)
+    {
+        NotifyBox(3000, "EVF log: start LiveView first");
+        return;
+    }
+
+    NotifyBox(2000, "EVF log: recording...");
+    FILE* f = FIO_CreateFile("ML/LOGS/EVFSTATE.LOG");
+    if (!f)
+    {
+        NotifyBox(3000, "EVF log: file error");
+        return;
+    }
+
+    my_fprintf(f, "lv=%d dispsize=%d movie=%d fps=%d evf_state=%d\n",
+        lv, lv_dispsize, is_movie_mode(), fps_get_current_x1000(), EVF_STATE->current_state);
+
+    evf_log_snapshot(f, "normal LV", 2000);
+
+    raw_lv_request();
+    msleep(500);
+    int ok = raw_update_params();
+    my_fprintf(f, "\nraw_update_params=%d buffer=%x %dx%d bpp=%d frame_size=%d\n",
+        ok, raw_info.buffer, raw_info.width, raw_info.height, raw_info.bits_per_pixel, raw_info.frame_size);
+    my_fprintf(f, "active area %d,%d - %d,%d  black=%d white=%d\n",
+        raw_info.active_area.x1, raw_info.active_area.y1,
+        raw_info.active_area.x2, raw_info.active_area.y2,
+        raw_info.black_level, raw_info.white_level);
+    my_fprintf(f, "C0F06084=%x C0F06088=%x C0F08114=%x\n",
+        shamem_read(0xC0F06084), shamem_read(0xC0F06088), shamem_read(0xC0F08114));
+
+    evf_log_snapshot(f, "LV with raw enabled", 2000);
+    raw_lv_release();
+
+    FIO_CloseFile(f);
+    NotifyBox(3000, "EVF log saved: ML/LOGS/EVFSTATE.LOG");
+}
+
+static MENU_SELECT_FUNC(evf_log_select)
+{
+    run_in_separate_task(evf_log_task, 0);
+}
+
+static struct menu_entry evf_log_menu[] = {
+    {
+        .name   = "Log EVF states",
+        .select = evf_log_select,
+        .help   = "Porting aid: logs LiveView state changes to ML/LOGS/EVFSTATE.LOG.",
+        .help2  = "Start LiveView, select this, then close the menu and wait ~6 s.",
+    },
+};
+
+static void evf_log_init()
+{
+    menu_add("Debug", evf_log_menu, COUNT(evf_log_menu));
+}
+
+INIT_FUNC("evf_log", evf_log_init);
+#endif
 
 INIT_FUNC("state_init", state_init);
 
