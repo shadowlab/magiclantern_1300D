@@ -3394,8 +3394,9 @@ void display_filter_step(int k)
         /* for new cameras: when you enable a display filter, allocate the output buffer */
         /* some routines (e.g. defishing) use 64-bit operations, so allocate a bit more and align the buffer */
         display_filter_buffer_unaligned = malloc(720*480*2 + 32);
-        display_filter_buffer = ALIGN64SUP(display_filter_buffer_unaligned);
+        display_filter_buffer = display_filter_buffer_unaligned ? ALIGN64SUP(display_filter_buffer_unaligned) : 0;
     }
+    if (!display_filter_buffer) return;   /* out of memory; try again next time */
     #endif
     
     msleep(20);

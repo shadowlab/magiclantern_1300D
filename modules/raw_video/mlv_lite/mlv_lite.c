@@ -1498,7 +1498,12 @@ void realloc_buffers()
     /* allocate the entire memory, but only use large chunks */
     /* yes, this may be a bit wasteful, but at least it works */
     /* note: full memory allocation is very slow (1-2 seconds) */
+    /* 1300D: leave some shoot memory free for the raw preview buffer
+     * (display filter, ~675 kB); otherwise the generic malloc falls back
+     * to SRM, which brings up Canon's BUSY screen */
+    struct memSuite * headroom = cam_1300d_any ? shoot_malloc_suite_contig(1024 * 1024) : 0;
     shoot_mem_suite = shoot_malloc_suite(0);
+    if (headroom) shoot_free_suite(headroom);
     /* 1300D: holding the SRM buffers in LiveView leaves Canon's BUSY screen up
      * and blocks the GUI (including the ML menu), so don't use them there */
     srm_mem_suite = (use_srm_memory && !cam_1300d_any) ? srm_malloc_suite(0) : 0;
