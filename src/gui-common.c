@@ -320,6 +320,15 @@ int update_bgmt_av_status(struct event * event) {
     if(event == NULL) return -1;
     if(event->obj == NULL) return -1;
     int gmt_int_ev_obj = *(int*)(event->obj);
+    #ifdef CONFIG_1300D
+    /* 1300D movie mode: Av sends the same codes as in M mode
+     * (measured: press 0x1010006, release 0x3010006) */
+    if (shooting_mode == SHOOTMODE_MOVIE)
+    {
+        if(gmt_int_ev_obj == 0x1010006) return 1;
+        if(gmt_int_ev_obj == 0x3010006) return 0;
+    }
+    #endif
     switch(shooting_mode) {
         case SHOOTMODE_MOVIE:
         case SHOOTMODE_P:
