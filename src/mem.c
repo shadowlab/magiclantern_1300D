@@ -299,7 +299,10 @@ static struct mem_allocator allocators[] = {
         .minimum_free_space = 256 * 1024,
     },
 
-#if defined(CONFIG_MEMORY_SRM_NOT_WORKING)
+#if defined(CONFIG_MEMORY_SRM_NOT_WORKING) || defined(CONFIG_MEMORY_SRM_NO_GENERIC)
+    // CONFIG_MEMORY_SRM_NO_GENERIC: SRM is only used through explicit
+    // srm_malloc_suite calls (e.g. 1300D, where holding SRM in LiveView
+    // brings up Canon's BUSY screen).
     // SJE FIXME SRM is not understood well enough to function on these cams,
     // on tested cams (RP, 200D, R, M50), the free function seems to not work
     // somehow.

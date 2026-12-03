@@ -184,5 +184,9 @@
  *  a picture is taken in LiveView), so don't show "Microphone connected" **/
 #define CONFIG_NO_MIC_JACK
 
+/** Holding SRM memory in LiveView brings up Canon's BUSY screen, so don't let
+ *  the generic malloc fall back to it (explicit srm_malloc_suite still works) **/
+#define CONFIG_MEMORY_SRM_NO_GENERIC
+
 // temporary porting aid: Debug menu -> "Log EVF states" (finding the LiveView vsync event)
 #define CONFIG_EVF_STATE_DEBUG_LOG
