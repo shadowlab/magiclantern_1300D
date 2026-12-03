@@ -990,6 +990,14 @@ int raw_update_params_work()
         skip_left = zoom ? 72 : 68;
         #endif
 
+        #ifdef CONFIG_1300D
+        // FIXME: starting point copied from 600D (similar 18 MP sensor);
+        // to be measured from LiveView raw frames on a 1300D
+        skip_top    = 26;
+        skip_left   = zoom ? 0 : 152;
+        skip_right  = zoom ? 0 : 2;
+        #endif
+
         #ifdef CONFIG_60D
         skip_top    = 26;
         skip_left   = zoom ? 0 : mv640crop ? 150 : 152;
