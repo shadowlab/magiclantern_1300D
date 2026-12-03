@@ -1961,6 +1961,14 @@ static int autodetect_black_level(int* black_mean, int* black_stdev_x100)
         /* for dual iso: increase tolerance of the cleaner exposure (there is interference from the noisier one) */
         int ref_stdev = MAX(stdev1, stdev2);
 
+        /* real optical black always has some noise; a perfectly flat area
+         * means the raw buffer was not filled yet (e.g. all zeros right after
+         * enabling the raw stream) - don't accept it as black level */
+        if (ref_stdev == 0)
+        {
+            return 0;
+        }
+
         if (!black_level_check_left(mean1, ref_stdev, y1, y2))
         {
             return 0;

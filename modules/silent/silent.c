@@ -1003,6 +1003,11 @@ silent_pic_take_lv(int interactive)
     /* this enables a LiveView debug flag that gives us 14-bit RAW data. Cool! */
     int raw_flag = 1;
     raw_lv_request();
+
+    /* let the raw stream start and fill the buffer before reading parameters
+     * (black level autodetection needs real data; on the 1300D the first
+     * frames after enabling raw were empty) */
+    wait_lv_frames(3);
  
     /* get image resolution, white level etc */
     sp_trace("start mode/format", silent_pic_mode, silent_pic_file_format);
@@ -1012,6 +1017,8 @@ silent_pic_take_lv(int interactive)
         goto cleanup;
     }
     sp_trace("raw size", raw_info.width, raw_info.height);
+    sp_trace("black / white", raw_info.black_level, raw_info.white_level);
+    sp_trace("movie / dispsize", is_movie_mode(), lv_dispsize);
 
     /* allocate RAM */
     /* we do this step first to block the shutter asap */
