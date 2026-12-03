@@ -53,6 +53,7 @@
 
 #undef FEATURE_SHOW_SIGNATURE
 #undef CONFIG_TSKMON
+#undef CONFIG_AUTOBACKUP_ROM // test: suspected movie-mode power-on freeze (ROM0.BIN stuck at 0 KB)
 
 //#define CONFIG_PTP
 
