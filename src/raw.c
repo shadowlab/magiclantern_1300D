@@ -991,8 +991,9 @@ int raw_update_params_work()
         #endif
 
         #ifdef CONFIG_1300D
-        // FIXME: starting point copied from 600D (similar 18 MP sensor);
-        // to be measured from LiveView raw frames on a 1300D
+        // photo mode LV (1888x1181) measured from a silent-picture DNG:
+        // image starts at row 26 / column 152, last 2 columns are border.
+        // FIXME: 1080p movie mode and 5x zoom not yet measured
         skip_top    = 26;
         skip_left   = zoom ? 0 : 152;
         skip_right  = zoom ? 0 : 2;
