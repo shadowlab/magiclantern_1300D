@@ -1241,6 +1241,11 @@ silent_pic_take_lv(int interactive)
             
             ok = silent_pic_save_file(&local_raw_info);
             sp_trace("saved", i, ok);
+            {
+                extern int dng_save_error, dng_save_error_ret;
+                sp_trace(image_file_name, dng_save_error, dng_save_error_ret);
+                sp_trace("frame_size / buffer", local_raw_info.frame_size, (int)local_raw_info.buffer);
+            }
             if (!ok) break;
             
             if ((get_halfshutter_pressed() || !LV_PAUSED) && i > i0)

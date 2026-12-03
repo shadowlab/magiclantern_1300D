@@ -734,6 +734,10 @@ static void create_thumbnail(struct raw_info * raw_info)
 //-------------------------------------------------------------------
 // Write DNG header, thumbnail and data to file
 
+/* diagnostics: which step of save_dng failed (0 = none), and what write returned */
+int dng_save_error = 0;
+int dng_save_error_ret = 0;
+
 static int32_t write_dng(FILE* fd, struct raw_info * raw_info) 
 {
     create_dng_header(raw_info);
@@ -742,16 +746,21 @@ static int32_t write_dng(FILE* fd, struct raw_info * raw_info)
     if (dng_header_buf)
     {
         create_thumbnail(raw_info);
-        if (write(fd, dng_header_buf, dng_header_buf_size) != dng_header_buf_size) return 0;
-        if (write(fd, thumbnail_buf, dng_th_width*dng_th_height*3) != dng_th_width*dng_th_height*3) return 0;
+        int ret;
+        if ((ret = write(fd, dng_header_buf, dng_header_buf_size)) != dng_header_buf_size) { dng_save_error = 2; dng_save_error_ret = ret; return 0; }
+        if ((ret = write(fd, thumbnail_buf, dng_th_width*dng_th_height*3)) != dng_th_width*dng_th_height*3) { dng_save_error = 3; dng_save_error_ret = ret; return 0; }
 
         if (!is_lossless_jpeg(raw_info))
         {
             reverse_bytes_order(UNCACHEABLE(rawadr), camera_sensor.raw_size);
         }
-        if (write(fd, UNCACHEABLE(rawadr), camera_sensor.raw_size) != camera_sensor.raw_size) return 0;
+        if ((ret = write(fd, UNCACHEABLE(rawadr), camera_sensor.raw_size)) != camera_sensor.raw_size) { dng_save_error = 4; dng_save_error_ret = ret; return 0; }
 
         free_dng_header();
+    }
+    else
+    {
+        dng_save_error = 1;
     }
     return 1;
 }
@@ -777,8 +786,10 @@ int save_dng(char* filename, struct raw_info * raw_info)
     raw_info->jpeg.height = raw_info->height;
     #endif
     
+    dng_save_error = 0;
+    dng_save_error_ret = 0;
     FILE* f = FIO_CreateFile(filename);
-    if (!f) return 0;
+    if (!f) { dng_save_error = 5; return 0; }
     int32_t ok = write_dng(f, raw_info);
     FIO_CloseFile(f);
     if (!ok)
