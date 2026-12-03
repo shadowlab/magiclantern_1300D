@@ -1440,13 +1440,19 @@ int handle_arrow_keys(struct event * event)
     }
     #endif
 
-    #if defined(CONFIG_600D) || defined(CONFIG_1300D)
-    #ifdef FEATURE_DIGITAL_ZOOM_SHORTCUT
-    extern int disp_zoom_pressed;   /* DISP + Zoom is the digital zoom shortcut */
-    #else
-    const int disp_zoom_pressed = 0;
-    #endif
+    #ifdef CONFIG_600D
+    extern int disp_zoom_pressed;
     if (event->param == BGMT_UNPRESS_DISP && !disp_zoom_pressed)
+    {
+        arrow_key_mode_toggle();
+        return 1;
+    }
+    #endif
+
+    #ifdef CONFIG_1300D
+    /* the 1300D DISP button sends BGMT_INFO (no unpress event; checked
+     * with Show GUI events); Canon still cycles its LV displays as well */
+    if (event->param == BGMT_INFO && !IS_FAKE(event))
     {
         arrow_key_mode_toggle();
         return 1;
