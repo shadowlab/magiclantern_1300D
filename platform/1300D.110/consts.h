@@ -270,6 +270,10 @@
 #define MALLOC_FREE_MEMORY (MEM(MALLOC_STRUCT + 8) - MEM(MALLOC_STRUCT + 0x1C)) // "Total Size" - "Allocated Size"
 #define SRM_BUFFER_SIZE 0x1f68000 //0x14E8000   /* print it from srm_malloc_cbr */
 
+/* RscMgr answers SRM requests slowly in LiveView (100 ms timed out
+ * while the shutter was half-pressed, leaving Canon's BUSY screen up) */
+#define SRM_ALLOC_TIMEOUT 1000
+
 // for bulb ramping calibration: delay between two exposure readings (increase it if brightness updates slowly)
 // if not defined, default is 500
 #define BRAMP_CALIBRATION_DELAY 1000

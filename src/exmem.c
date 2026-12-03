@@ -458,6 +458,13 @@ static GUARDED_BY(mem_sem) struct
 /* used to know when allocation was done */
 static struct semaphore *srm_alloc_sem = 0;
 
+/* how long to wait for Canon's RscMgr to answer one SRM request (ms);
+ * a request that can't be served is dropped silently, so this is also
+ * the time it takes to detect that SRM memory is exhausted */
+#ifndef SRM_ALLOC_TIMEOUT
+#define SRM_ALLOC_TIMEOUT 100
+#endif
+
 /* called from RscMgr task */
 static REQUIRES(RscMgr)
 void srm_malloc_cbr(void** dst_ptr, void* raw_buffer, uint32_t raw_buffer_size)
@@ -519,7 +526,7 @@ void srm_alloc_internal()
     {
         /* allocate a large contiguous buffer, normally used for RAW photo capture */
         SRM_AllocateMemoryResourceFor1stJob(srm_malloc_cbr, &srm_buffers[i].buffer);
-        int err = take_semaphore_nc(srm_alloc_sem, 100);
+        int err = take_semaphore_nc(srm_alloc_sem, SRM_ALLOC_TIMEOUT);
 
         if (err)
         {
@@ -529,6 +536,14 @@ void srm_alloc_internal()
             /* all SRM memory allocated => Canon code already locked the shutter for us */
             /* (we still need the lock active while allocating, to pass the race condition test) */
             srm_shutter_unlock();
+
+            if (i == 0)
+            {
+                /* nothing allocated; don't mark SRM as allocated,
+                 * otherwise every later request would return nothing */
+                printf("[SRM] no buffers\n");
+                return;
+            }
 
             /* free the first buffer to avoid the BUSY screen and its side effects */
             /* fixme: how to allocate the entire SRM memory without this issue? */
