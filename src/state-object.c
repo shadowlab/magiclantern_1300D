@@ -393,7 +393,24 @@ static MENU_SELECT_FUNC(evf_log_select)
     run_in_separate_task(evf_log_task, 0);
 }
 
+static void console_log_task()
+{
+    extern void console_save_port_log(const char* filename);
+    console_save_port_log("ML/CONSOLE.LOG");
+    NotifyBox(3000, "Saved ML/CONSOLE.LOG");
+}
+
+static MENU_SELECT_FUNC(console_log_select)
+{
+    run_in_separate_task(console_log_task, 0);
+}
+
 static struct menu_entry evf_log_menu[] = {
+    {
+        .name   = "Save console log",
+        .select = console_log_select,
+        .help   = "Porting aid: saves recent ML console messages to ML/CONSOLE.LOG.",
+    },
     {
         .name   = "Log EVF states",
         .select = evf_log_select,

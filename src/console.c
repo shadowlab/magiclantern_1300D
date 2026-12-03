@@ -92,8 +92,44 @@ static void console_init()
     #endif
 }
 
+#ifdef CONFIG_EVF_STATE_DEBUG_LOG
+/* temporary porting aid: keep a larger copy of console output in RAM,
+ * saved to ML/CONSOLE.LOG on request (Debug menu) */
+#define PORT_LOG_SIZE 8192
+static char port_log[PORT_LOG_SIZE];
+static int port_log_index = 0;
+
+void console_save_port_log(const char* filename)
+{
+    FILE* f = FIO_CreateFile(filename);
+    if (!f) return;
+    if (port_log_index > PORT_LOG_SIZE)
+    {
+        /* wrapped around: write the oldest part first */
+        int start = port_log_index % PORT_LOG_SIZE;
+        FIO_WriteFile(f, port_log + start, PORT_LOG_SIZE - start);
+        FIO_WriteFile(f, port_log, start);
+    }
+    else
+    {
+        FIO_WriteFile(f, port_log, port_log_index);
+    }
+    my_fprintf(f, "\n--- icu_uilock=%x gui_state=%d lv=%d movie=%d\n",
+        icu_uilock, gui_state, lv, is_movie_mode());
+    FIO_CloseFile(f);
+}
+#endif
+
 void console_puts(const char* str) // don't DebugMsg from here!
 {
+    #ifdef CONFIG_EVF_STATE_DEBUG_LOG
+    for (const char* p = str; *p; p++)
+    {
+        port_log[port_log_index % PORT_LOG_SIZE] = *p;
+        port_log_index++;
+    }
+    #endif
+
     #define NEW_CHAR(c) CONSOLE_BUFFER(console_buffer_index++) = (c)
 
     /* this only runs when compiling with CONFIG_QEMU */
