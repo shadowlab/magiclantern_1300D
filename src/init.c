@@ -189,12 +189,12 @@ static void boot_trace_watch_task()
 {
     /* keep logging for a while, to see if ML keeps running while Canon is stuck */
     char buf[128];
-    for (int i = 0; i < 30; i++)
+    for (int i = 0; i < 60; i++)
     {
         snprintf(buf, sizeof(buf), "alive lv=%d gui_state=%d display_on=%d ml_started=%d",
             lv, gui_state, DISPLAY_IS_ON, ml_started);
         boot_trace(buf);
-        msleep(1000);
+        msleep(500);
     }
 }
 #define BOOT_TRACE(msg) boot_trace(msg)
@@ -566,6 +566,16 @@ static void my_big_init_task()
     struct task_create * task = _tasks_start;
 
     int ml_tasks = 0;
+
+    #ifdef CONFIG_BOOT_TRACE
+    /* bisect the movie-mode freeze: set ml_started first, start the
+     * heartbeat, then start ML tasks one by one, slowly */
+    ml_started = 1;
+    BOOT_TRACE("ml_started (early, before tasks)");
+    task_create("boot_trace", 0x11, 0x1000, boot_trace_watch_task, 0);
+    msleep(1500);
+    #endif
+
     for( ; task < _tasks_end ; task++ )
     {
 #if defined(POSITION_INDEPENDENT)
@@ -582,6 +592,9 @@ static void my_big_init_task()
             task->arg
         );
         ml_tasks++;
+        #ifdef CONFIG_BOOT_TRACE
+        msleep(300);
+        #endif
     }
     
     msleep(500);
@@ -590,10 +603,7 @@ static void my_big_init_task()
 #endif
 
     ml_started = 1;
-    BOOT_TRACE("ml_started");
-    #ifdef CONFIG_BOOT_TRACE
-    task_create("boot_trace", 0x1e, 0x1000, boot_trace_watch_task, 0);
-    #endif
+    BOOT_TRACE("all tasks started");
 }
 
 /** Blocks execution until config is read */
