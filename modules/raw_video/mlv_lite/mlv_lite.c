@@ -2825,6 +2825,7 @@ void process_frame(int next_fullsize_buffer_pos)
     {
         /* EDMAC too slow */
         NotifyBox(2000, "EDMAC timeout.");
+        printf("[rec] EDMAC timeout\n");
         buffer_full = 1;
         return;
     }
@@ -2870,6 +2871,7 @@ void process_frame(int next_fullsize_buffer_pos)
     else
     {
         /* card too slow */
+        printf("[rec] no free slot (card too slow)\n");
         buffer_full = 1;
         return;
     }
@@ -2910,7 +2912,7 @@ unsigned int FAST raw_rec_vsync_cbr(unsigned int unused)
     panning_update();
 
     if (!RAW_IS_RECORDING) return 0;
-    if (!raw_lv_settings_still_valid()) { raw_recording_state = RAW_FINISHING; return 0; }
+    if (!raw_lv_settings_still_valid()) { printf("[rec] raw settings changed\n"); raw_recording_state = RAW_FINISHING; return 0; }
     if (buffer_full) return 0;
     
     /* double-buffering */
@@ -3352,6 +3354,7 @@ void raw_video_rec_task()
     if (!raw_update_params())
     {
         NotifyBox(5000, "Raw detect error");
+        printf("[rec] raw detect error\n");
         goto cleanup;
     }
 
@@ -3363,6 +3366,7 @@ void raw_video_rec_task()
 
     /* create output file */
     raw_movie_filename = get_next_raw_movie_file_name();
+    printf("[rec] file %s\n", raw_movie_filename ? raw_movie_filename : "(null)");
     if (raw_movie_filename == NULL)
     {
         goto cleanup;
@@ -3372,6 +3376,7 @@ void raw_video_rec_task()
     if (!f)
     {
         NotifyBox(5000, "File create error");
+        printf("[rec] file create error\n");
         goto cleanup;
     }
 
@@ -3396,6 +3401,7 @@ void raw_video_rec_task()
     }
 
     int fps = fps_get_current_x1000();
+    printf("[rec] fps %d, %dx%d, %d slots\n", fps, res_x, res_y, total_slot_count);
     if (fps == 0)
         goto cleanup;
 
@@ -3417,6 +3423,7 @@ void raw_video_rec_task()
     {
         if (buffer_full)
         {
+            printf("[rec] buffer full\n");
             goto abort_and_check_early_stop;
         }
         
