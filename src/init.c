@@ -171,7 +171,11 @@ static int boot_log_card_ok = 0;
 static void boot_trace_flush()
 {
     if (!boot_log_card_ok) return;
-    FILE * f = FIO_CreateFile("ML/BOOT.LOG");
+    /* alternate between two files: if the camera freezes in the middle
+     * of a write, the other file still holds the previous full log */
+    static int which = 0;
+    which = !which;
+    FILE * f = FIO_CreateFile(which ? "ML/BOOT1.LOG" : "ML/BOOT0.LOG");
     if (!f) return;
     FIO_WriteFile(f, boot_log, boot_log_len);
     FIO_CloseFile(f);
@@ -290,8 +294,15 @@ static void backup_region(char *file, uint32_t base, uint32_t length)
 
 static void backup_rom_task()
 {
+    #ifdef CONFIG_BOOT_TRACE
+    extern void boot_trace(const char * msg);
+    boot_trace("ml_backup start");
+    #endif
     backup_region("ML/LOGS/ROM1.BIN", 0xF8000000, 0x01000000);
     backup_region("ML/LOGS/ROM0.BIN", 0xF0000000, 0x01000000);
+    #ifdef CONFIG_BOOT_TRACE
+    boot_trace("ml_backup done");
+    #endif
 }
 #endif
 
