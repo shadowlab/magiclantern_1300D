@@ -102,6 +102,7 @@ static int cam_60d = 0;
 static int cam_100d = 0;
 static int cam_1100d = 0;
 static int cam_1300d = 0;
+static int cam_1300d_any = 0;  /* any firmware version */
 
 static int cam_5d3 = 0;
 static int cam_5d3_113 = 0;
@@ -1498,7 +1499,9 @@ void realloc_buffers()
     /* yes, this may be a bit wasteful, but at least it works */
     /* note: full memory allocation is very slow (1-2 seconds) */
     shoot_mem_suite = shoot_malloc_suite(0);
-    srm_mem_suite = use_srm_memory ? srm_malloc_suite(0) : 0;
+    /* 1300D: holding the SRM buffers in LiveView leaves Canon's BUSY screen up
+     * and blocks the GUI (including the ML menu), so don't use them there */
+    srm_mem_suite = (use_srm_memory && !cam_1300d_any) ? srm_malloc_suite(0) : 0;
     info_led_off();
 
     printf("Shoot memory: %s\n", shoot_mem_suite ? format_memory_size(shoot_mem_suite->size) : "N/A");
@@ -4361,6 +4364,7 @@ static unsigned int raw_rec_init()
     cam_500d  = is_camera("500D", "1.1.1");
     cam_1100d = is_camera("1100D", "1.0.5");
     cam_1300d = is_camera("1300D", "1.1.0");
+    cam_1300d_any = is_camera("1300D", "*");
 
     cam_5d3_113 = is_camera("5D3",  "1.1.3");
     cam_5d3_123 = is_camera("5D3",  "1.2.3");
