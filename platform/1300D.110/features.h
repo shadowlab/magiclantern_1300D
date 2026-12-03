@@ -53,7 +53,11 @@
 
 #undef FEATURE_SHOW_SIGNATURE
 #undef CONFIG_TSKMON
-#undef CONFIG_AUTOBACKUP_ROM // test: suspected movie-mode power-on freeze (ROM0.BIN stuck at 0 KB)
+/* No automatic ROM backup at startup: copying ROM0 (0xF0000000) with memcpy
+ * hangs on the 1300D, so ML/LOGS/ROM0.BIN stays at 0 KB and the copy is retried
+ * at every power-on. In movie mode LiveView is already running then, and the
+ * camera freezes. Use Debug -> Dump ROM and RAM instead (works). */
+#undef CONFIG_AUTOBACKUP_ROM
 
 //#define CONFIG_PTP
 

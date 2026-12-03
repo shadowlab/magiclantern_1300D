@@ -163,20 +163,6 @@ int handle_common_events_startup(struct event * event)
     extern int ml_gui_initialized;
     ml_gui_initialized = 1;
 
-    #ifdef CONFIG_BOOT_TRACE
-    {
-        extern int ml_started;
-        static int traced = 0;
-        if (!ml_started && traced < 60)
-        {
-            extern void boot_trace(const char * msg);
-            char buf[64];
-            snprintf(buf, sizeof(buf), "event type %d param %x arg %x", event->type, event->param, event->arg);
-            boot_trace(buf);
-            traced++;
-        }
-    }
-    #endif
     
     if (handle_tricky_canon_calls(event) == 0) return 0;
 

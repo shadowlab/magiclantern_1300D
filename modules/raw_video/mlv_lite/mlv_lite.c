@@ -2034,20 +2034,8 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
         return 0;
     }
 
-    /* 1300D: grabbing all shoot memory while Canon is still starting up
-     * (power on in movie mode) or setting up LiveView locks up the camera;
-     * wait until things have settled */
-    static int lv_start_ms = 0;
-    int lv_settled = 1;
-    if (cam_1300d_any)
-    {
-        if (!lv) lv_start_ms = 0;
-        else if (!lv_start_ms) lv_start_ms = get_ms_clock();
-        lv_settled = lv_start_ms && get_ms_clock() > 10000 && get_ms_clock() - lv_start_ms > 3000;
-    }
-
     /* reallocate buffers if needed (only if not recording) */
-    if (realloc && lv_settled && (RAW_IS_IDLE || RAW_IS_PREPARING) && gui_state == GUISTATE_IDLE)
+    if (realloc && (RAW_IS_IDLE || RAW_IS_PREPARING) && gui_state == GUISTATE_IDLE)
     {
         gui_uilock(UILOCK_EVERYTHING);
         take_semaphore(settings_sem, 0);

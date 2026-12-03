@@ -158,54 +158,6 @@ my_task_dispatch_hook(
     }
 }
 
-
-#ifdef CONFIG_BOOT_TRACE
-/* temporary porting aid: record startup steps to ML/BOOT.LOG
- * (1300D freezes when powered on in movie mode; where does it stop?)
- * Lines are kept in RAM until the card is usable, then the whole log
- * is rewritten after every step, so the file survives a battery pull. */
-static char boot_log[4096];
-static int boot_log_len = 0;
-static int boot_log_card_ok = 0;
-
-static void boot_trace_flush()
-{
-    if (!boot_log_card_ok) return;
-    /* alternate between two files: if the camera freezes in the middle
-     * of a write, the other file still holds the previous full log */
-    static int which = 0;
-    which = !which;
-    FILE * f = FIO_CreateFile(which ? "ML/BOOT1.LOG" : "ML/BOOT0.LOG");
-    if (!f) return;
-    FIO_WriteFile(f, boot_log, boot_log_len);
-    FIO_CloseFile(f);
-}
-
-void boot_trace(const char * msg)
-{
-    int n = snprintf(boot_log + boot_log_len, sizeof(boot_log) - boot_log_len,
-        "%6d %s\n", get_ms_clock(), msg);
-    if (n > 0) boot_log_len = MIN(boot_log_len + n, (int) sizeof(boot_log) - 1);
-    boot_trace_flush();
-}
-
-static void boot_trace_watch_task()
-{
-    /* keep logging for a while, to see if ML keeps running while Canon is stuck */
-    char buf[128];
-    for (int i = 0; i < 60; i++)
-    {
-        snprintf(buf, sizeof(buf), "alive lv=%d gui_state=%d display_on=%d ml_started=%d",
-            lv, gui_state, DISPLAY_IS_ON, ml_started);
-        boot_trace(buf);
-        msleep(500);
-    }
-}
-#define BOOT_TRACE(msg) boot_trace(msg)
-#else
-#define BOOT_TRACE(msg)
-#endif
-
 /** Call all of the init functions  */
 static void
 call_init_funcs()
@@ -225,7 +177,6 @@ call_init_funcs()
             init_func->name,
             (uint32_t) init_func->entry
         );
-        BOOT_TRACE(init_func->name);
         thunk entry = (thunk) init_func->entry;
         entry();
     }
@@ -294,15 +245,8 @@ static void backup_region(char *file, uint32_t base, uint32_t length)
 
 static void backup_rom_task()
 {
-    #ifdef CONFIG_BOOT_TRACE
-    extern void boot_trace(const char * msg);
-    boot_trace("ml_backup start");
-    #endif
     backup_region("ML/LOGS/ROM1.BIN", 0xF8000000, 0x01000000);
     backup_region("ML/LOGS/ROM0.BIN", 0xF0000000, 0x01000000);
-    #ifdef CONFIG_BOOT_TRACE
-    boot_trace("ml_backup done");
-    #endif
 }
 #endif
 
@@ -462,13 +406,8 @@ static void led_fade(int arg1, void * on)
  */
 static void my_big_init_task()
 {
-    BOOT_TRACE("ml_init start");
     _mem_init();
     _find_ml_card();
-    #ifdef CONFIG_BOOT_TRACE
-    boot_log_card_ok = 1;
-    BOOT_TRACE("card found");
-    #endif
 
     /* should we require SET for loading ML, or not? */
     extern int _set_at_startup;
@@ -507,9 +446,7 @@ static void my_big_init_task()
         qprintf("Error from apply_normal_patches: %d\n", err);
 #endif
 
-    BOOT_TRACE("load fonts");
     _load_fonts();
-    BOOT_TRACE("fonts loaded");
 
     // SJE not sure on best place to do this.  Before HELLO_WORLD is nice
     // if possible, needs to be after DryOS inits task scheduler.  I assume
@@ -536,9 +473,7 @@ static void my_big_init_task()
 
     call("DisablePowerSave");
     _ml_cbr_init();
-    BOOT_TRACE("menu_init");
     menu_init();
-    BOOT_TRACE("debug_init");
     debug_init();
     call_init_funcs(); // among other things, this initialises modules
     msleep(200); // leave some time for property handlers to run
@@ -559,10 +494,8 @@ static void my_big_init_task()
     #endif
 
     /* Read ML config. if feature disabled, nothing happens */
-    BOOT_TRACE("config_load");
     config_load();
     
-    BOOT_TRACE("debug_init_stuff");
     debug_init_stuff();
 
     #ifdef FEATURE_GPS_TWEAKS
@@ -577,16 +510,6 @@ static void my_big_init_task()
     struct task_create * task = _tasks_start;
 
     int ml_tasks = 0;
-
-    #ifdef CONFIG_BOOT_TRACE
-    /* bisect the movie-mode freeze: set ml_started first, start the
-     * heartbeat, then start ML tasks one by one, slowly */
-    ml_started = 1;
-    BOOT_TRACE("ml_started (early, before tasks)");
-    task_create("boot_trace", 0x11, 0x1000, boot_trace_watch_task, 0);
-    msleep(1500);
-    #endif
-
     for( ; task < _tasks_end ; task++ )
     {
 #if defined(POSITION_INDEPENDENT)
@@ -594,7 +517,6 @@ static void my_big_init_task()
         task->entry = PIC_RESOLVE(task->entry);
         task->arg = PIC_RESOLVE(task->arg);
 #endif
-        BOOT_TRACE(task->name);
         task_create(
             task->name,
             task->priority,
@@ -603,9 +525,6 @@ static void my_big_init_task()
             task->arg
         );
         ml_tasks++;
-        #ifdef CONFIG_BOOT_TRACE
-        msleep(300);
-        #endif
     }
     
     msleep(500);
@@ -614,7 +533,6 @@ static void my_big_init_task()
 #endif
 
     ml_started = 1;
-    BOOT_TRACE("all tasks started");
 }
 
 /** Blocks execution until config is read */
@@ -780,11 +698,9 @@ void boot_post_init_task(void)
         msleep(100);
     #endif
 
-    BOOT_TRACE("post_init: wait for bmp vram");
     // wait for firmware to initialize
     while (!bmp_vram_raw())
         msleep(100);
-    BOOT_TRACE("post_init: bmp vram ok, wait for gui task");
     
     // wait for overriden gui_main_task (but use a timeout so it doesn't break if you disable that for debugging)
     for (int i = 0; i < 50; i++)
@@ -795,7 +711,6 @@ void boot_post_init_task(void)
     }
     msleep(50);
 
-    BOOT_TRACE(ml_gui_initialized ? "post_init: gui task ok" : "post_init: gui task TIMEOUT");
     task_create("ml_init", 0x1e, 0x4000, my_big_init_task, 0 );
 
     return;
