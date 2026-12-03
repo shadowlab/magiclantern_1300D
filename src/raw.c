@@ -991,12 +991,15 @@ int raw_update_params_work()
         #endif
 
         #ifdef CONFIG_1300D
-        // photo mode LV (1888x1181) measured from a silent-picture DNG:
-        // image starts at row 26 / column 152, last 2 columns are border.
-        // FIXME: 1080p movie mode and 5x zoom not yet measured
+        // measured from silent-picture DNGs on a 1300D:
+        // photo and 1080p movie LV (1888x1181): image starts at row 26 /
+        // column 152, last 2 columns are border.
+        // 5x zoom (2520x1107): 26 rows of optical black on top, no side
+        // borders, last row is saturated (all 16382).
         skip_top    = 26;
         skip_left   = zoom ? 0 : 152;
         skip_right  = zoom ? 0 : 2;
+        skip_bottom = zoom ? 1 : 0;
         #endif
 
         #ifdef CONFIG_60D
