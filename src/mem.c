@@ -949,11 +949,12 @@ void* __mem_malloc(size_t size, unsigned int flags, const char *file, unsigned i
         /* yes, let's allocate */
 
         #ifdef CONFIG_EVF_STATE_DEBUG_LOG
-        /* temporary porting aid: who falls back to SRM (Canon's BUSY screen)? */
-        if (streq(allocators[allocator_index].name, "srm_malloc"))
+        /* temporary porting aid: where do large buffers go (Canon's BUSY screen)? */
+        if (size >= 256 * 1024)
         {
-            printf("[mem] %s from %s:%d task %s uses SRM\n",
-                format_memory_size(size), file, line, get_current_task_name());
+            printf("[mem] %s from %s:%d task %s uses %s\n",
+                format_memory_size(size), file, line, get_current_task_name(),
+                allocators[allocator_index].name);
         }
         #endif
 

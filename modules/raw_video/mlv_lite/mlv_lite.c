@@ -1501,7 +1501,8 @@ void realloc_buffers()
     /* 1300D: leave some shoot memory free for the raw preview buffer
      * (display filter, ~675 kB); otherwise the generic malloc falls back
      * to SRM, which brings up Canon's BUSY screen */
-    struct memSuite * headroom = cam_1300d_any ? shoot_malloc_suite_contig(1024 * 1024) : 0;
+    /* (test: 8 MB, in case Canon itself needs some shoot memory in movie LiveView) */
+    struct memSuite * headroom = cam_1300d_any ? shoot_malloc_suite(8 * 1024 * 1024) : 0;
     shoot_mem_suite = shoot_malloc_suite(0);
     if (headroom) shoot_free_suite(headroom);
     /* 1300D: holding the SRM buffers in LiveView leaves Canon's BUSY screen up
@@ -2033,8 +2034,20 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
         return 0;
     }
 
+    /* 1300D: grabbing all shoot memory while Canon is still starting up
+     * (power on in movie mode) or setting up LiveView locks up the camera;
+     * wait until things have settled */
+    static int lv_start_ms = 0;
+    int lv_settled = 1;
+    if (cam_1300d_any)
+    {
+        if (!lv) lv_start_ms = 0;
+        else if (!lv_start_ms) lv_start_ms = get_ms_clock();
+        lv_settled = lv_start_ms && get_ms_clock() > 10000 && get_ms_clock() - lv_start_ms > 3000;
+    }
+
     /* reallocate buffers if needed (only if not recording) */
-    if (realloc && (RAW_IS_IDLE || RAW_IS_PREPARING) && gui_state == GUISTATE_IDLE)
+    if (realloc && lv_settled && (RAW_IS_IDLE || RAW_IS_PREPARING) && gui_state == GUISTATE_IDLE)
     {
         gui_uilock(UILOCK_EVERYTHING);
         take_semaphore(settings_sem, 0);
