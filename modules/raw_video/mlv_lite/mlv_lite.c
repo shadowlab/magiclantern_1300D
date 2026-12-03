@@ -1501,9 +1501,7 @@ void realloc_buffers()
     /* 1300D: leave some shoot memory free for the raw preview buffer
      * (display filter, ~675 kB); otherwise the generic malloc falls back
      * to SRM, which brings up Canon's BUSY screen */
-    /* (test: 32 MB - Canon still shows BUSY with 8 MB left free in movie LiveView) */
-    struct memSuite * headroom = cam_1300d_any ? shoot_malloc_suite(32 * 1024 * 1024) : 0;
-    printf("Left free for Canon: %s\n", headroom ? format_memory_size(headroom->size) : "none");
+    struct memSuite * headroom = cam_1300d_any ? shoot_malloc_suite_contig(1024 * 1024) : 0;
     shoot_mem_suite = shoot_malloc_suite(0);
     if (headroom) shoot_free_suite(headroom);
     /* 1300D: holding the SRM buffers in LiveView leaves Canon's BUSY screen up
@@ -1553,7 +1551,7 @@ int setup_buffers()
 
     if (!shoot_mem_suite && !srm_mem_suite)
     {
-        printf("No memory suites.\n");
+        if (!cam_1300d_any) printf("No memory suites.\n");   /* 1300D: normal while idle */
         return 0;
     }
 
@@ -2036,7 +2034,10 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
     }
 
     /* reallocate buffers if needed (only if not recording) */
-    if (realloc && (RAW_IS_IDLE || RAW_IS_PREPARING) && gui_state == GUISTATE_IDLE)
+    /* 1300D: holding shoot memory while movie LiveView is idle brings up
+     * Canon's BUSY screen (even with 32 MB left free), so the buffers are
+     * only allocated when recording starts (see raw_video_rec_task) */
+    if (realloc && !cam_1300d_any && (RAW_IS_IDLE || RAW_IS_PREPARING) && gui_state == GUISTATE_IDLE)
     {
         gui_uilock(UILOCK_EVERYTHING);
         take_semaphore(settings_sem, 0);
@@ -3373,10 +3374,22 @@ void raw_video_rec_task()
     }
 
     take_semaphore(settings_sem, 0);
+    if (cam_1300d_any && !shoot_mem_suite)
+    {
+        /* 1300D: buffers are not kept while idle (BUSY screen) - allocate now */
+        realloc_buffers();
+    }
     update_resolution_params();
     setup_buffers();
     setup_bit_depth();
     give_semaphore(settings_sem);
+
+    if (!total_slot_count)
+    {
+        NotifyBox(5000, "No memory for recording");
+        printf("[rec] no slots\n");
+        goto cleanup;
+    }
 
     /* create output file */
     raw_movie_filename = get_next_raw_movie_file_name();
