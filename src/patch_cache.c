@@ -17,6 +17,36 @@
 static char last_error[70];
 union function_hook_code function_hooks[MAX_FUNCTION_HOOKS];
 
+/* Long-jump variant of the function hook, for code that a B instruction
+ * can't reach (more than 32 MB away, e.g. 1300D ROM at 0xFE3xxxxx
+ * and ML at 0xC7xxxx). The patched function gets two patches:
+ *   addr+0 (I-cache): LDR PC, [PC, #-4]   ; jump to the address stored at addr+4
+ *   addr+4 (D-cache): hook address         ; read as data by the LDR above
+ * The hook code then runs both original instructions (relocated) and
+ * jumps back to addr+8 the same way. The instruction at addr+4 is never
+ * executed from ROM while hooked, so it must not be a branch target. */
+#define MAX_LONG_FUNCTION_HOOKS 4
+
+union function_hook_code_long
+{
+    struct
+    {
+        uint32_t arm_asm[11];       /* same entry code as function_hook_code, other offsets */
+        uint32_t reloc_insn[2];     /* original instructions at addr and addr+4, relocated */
+        uint32_t jump_back;         /* LDR PC, [PC, #-4] */
+        uint32_t jump_back_addr;    /* addr + 8 */
+        uint32_t addr;              /* patched address (for identification) */
+        uint32_t fixup[2];          /* for relocating instructions that do PC-relative addressing */
+        uint32_t hook_function;     /* for long call */
+    };
+
+    uint32_t code[19];
+};
+
+static union function_hook_code_long function_hooks_long[MAX_LONG_FUNCTION_HOOKS];
+
+#define LDR_PC_PC_MINUS_4 0xE51FF004
+
 /* lock or unlock the cache as needed */
 static void set_cache_lock_state(int lock)
 {
@@ -358,6 +388,99 @@ static int check_jump_range(uint32_t pc, uint32_t dest)
     return 1;
 }
 
+static int patch_hook_function_long(uintptr_t addr, uint32_t orig_instr,
+                                    patch_hook_function_cbr hook_function, const char *description)
+{
+    /* called from patch_hook_function, with interrupts already disabled */
+    int slot = -1;
+    for (int i = 0; i < COUNT(function_hooks_long); i++)
+    {
+        if (function_hooks_long[i].addr == 0)
+        {
+            slot = i;
+            break;
+        }
+    }
+
+    if (slot < 0)
+    {
+        snprintf(last_error, sizeof(last_error), "Patch error at %x (no long slot)", addr);
+        puts(last_error);
+        return E_PATCH_TOO_MANY_PATCHES;
+    }
+
+    /* the second instruction is moved into the hook code, so it must not
+     * depend on where it runs, except for LDR Rn, [PC, #off] (relocated) */
+    uint32_t instr2 = MEM(addr + 4);
+    if ((instr2 & 0x0E000000) == 0x0A000000 ||     /* B / BL */
+        (instr2 & 0x0000F000) == 0x0000F000 ||     /* writes PC */
+        ((instr2 & 0x0C000000) == 0x00000000 &&    /* data processing reading PC */
+         (((instr2 >> 16) & 0xF) == 0xF || (instr2 & 0xF) == 0xF)))
+    {
+        snprintf(last_error, sizeof(last_error), "Patch error at %x (can't relocate %x)", addr, instr2);
+        puts(last_error);
+        return E_PATCH_UNKNOWN_ERROR;
+    }
+
+    union function_hook_code_long *hook = &function_hooks_long[slot];
+
+    /* create the hook code; relocate both instructions before patching addr+4 */
+    *hook = (union function_hook_code_long) { .code = {
+        0xe92d5fff,     /* STMFD  SP!, {R0-R12,LR}  ; save all regs to stack */
+        0xe10f0000,     /* MRS    R0, CPSR          ; save CPSR (flags) */
+        0xe92d0001,     /* STMFD  SP!, {R0}         ; to stack */
+        0xe28d0004,     /* ADD    R0, SP, #4        ; pass them to hook function as first arg */
+        0xe28d103c,     /* ADD    R1, SP, #60       ; pass stack pointer to hook function */
+        0xe59f2020,     /* LDR    R2, [PC,#32]      ; pass patched address to hook function */
+        0xe1a0e00f,     /* MOV    LR, PC            ; setup return address for long call */
+        0xe59ff024,     /* LDR    PC, [PC,#36]      ; long call to hook_function */
+        0xe8bd0001,     /* LDMFD  SP!, {R0}         ; restore CPSR */
+        0xe128f000,     /* MSR    CPSR_f, R0        ; (flags only) from stack */
+        0xe8bd5fff,     /* LDMFD  SP!, {R0-R12,LR}  ; restore regs */
+        reloc_instr(addr,     (uint32_t) &hook->reloc_insn[0], (uint32_t) &hook->fixup[0]),
+        reloc_instr(addr + 4, (uint32_t) &hook->reloc_insn[1], (uint32_t) &hook->fixup[1]),
+        LDR_PC_PC_MINUS_4,                  /*      ; jump back to original code */
+        addr + 8,
+        addr,                               /*      ; patched address (for identification) */
+        hook->fixup[0],                     /*      ; these are updated by reloc_instr */
+        hook->fixup[1],
+        (uint32_t)hook_function,
+    }};
+
+    /* since we have modified some code in RAM, sync the caches */
+    sync_caches();
+
+    struct patch patches[2] =
+    {
+        {
+            .addr = (uint8_t *)addr,
+            .old_value = orig_instr,
+            .new_value = LDR_PC_PC_MINUS_4,
+            .size = 4,
+            .description = description,
+            .is_instruction = 1
+        },
+        {
+            /* read as data by the LDR above */
+            .addr = (uint8_t *)(addr + 4),
+            .old_value = instr2,
+            .new_value = (uint32_t) hook,
+            .size = 4,
+            .description = description,
+            .is_instruction = 0
+        },
+    };
+
+    int err = apply_patches(patches, 2);
+
+    if (err)
+    {
+        memset(hook, 0, sizeof(union function_hook_code_long));
+    }
+
+    return err;
+}
+
 int patch_hook_function(uintptr_t addr, uint32_t orig_instr,
                         patch_hook_function_cbr hook_function, const char *description)
 {
@@ -388,13 +511,11 @@ int patch_hook_function(uintptr_t addr, uint32_t orig_instr,
     union function_hook_code *hook = &function_hooks[slot];
     
     /* check the jumps we are going to use */
-    /* fixme: use long jumps? */
     if (!check_jump_range((uint32_t) &hook->reloc_insn, (uint32_t) addr + 4) ||
         !check_jump_range((uint32_t) addr,              (uint32_t) hook))
     {
-        snprintf(last_error, sizeof(last_error), "Patch error at %x (jump out of range)", addr);
-        puts(last_error);
-        err = E_PATCH_UNKNOWN_ERROR;
+        /* too far for a B instruction: use a long jump instead */
+        err = patch_hook_function_long(addr, orig_instr, hook_function, description);
         goto end;
     }
     
@@ -453,6 +574,7 @@ int _unpatch_memory(uintptr_t _addr)
 {
     uint8_t *addr = (uint8_t *)_addr;
     int err = E_UNPATCH_OK;
+    uintptr_t long_hook_data_addr = 0;
     uint32_t old_int = cli();
 
     dbg_printf("unpatch_memory(%x)\n", addr);
@@ -518,6 +640,16 @@ int _unpatch_memory(uintptr_t _addr)
         }
     }
 
+    /* long hooks: the jump at addr is gone; now remove the hook address at addr+4 */
+    for (i = 0; i < MAX_LONG_FUNCTION_HOOKS; i++)
+    {
+        if (function_hooks_long[i].addr == _addr)
+        {
+            memset(&function_hooks_long[i], 0, sizeof(union function_hook_code_long));
+            long_hook_data_addr = _addr + 4;
+        }
+    }
+
     if (IS_ROM_PTR(addr))
     {
         /* unlock and re-apply only the remaining patches */
@@ -538,6 +670,10 @@ end:
         extern char *error_msg(int err);
         snprintf(last_error, sizeof(last_error), "Unpatch error at %x (%s)", addr, error_msg(err));
         puts(last_error);
+    }
+    else if (long_hook_data_addr)
+    {
+        err = _unpatch_memory(long_hook_data_addr);
     }
     sei(old_int);
     return err;
