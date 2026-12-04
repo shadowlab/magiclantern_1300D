@@ -181,6 +181,8 @@ static int32_t  delta_head3 = 0;
 static int32_t  delta_head4 = 0;
 static uint32_t cmos1_lo = 0, cmos1_hi = 0;
 static uint32_t cmos2 = 0;
+static int32_t t_cmos_reg = -1;    /* 1300D bring-up: CMOS register to override in 3x3 720p, -1 = off */
+static uint32_t t_cmos_val = 0;
 
 /* helper to allow indexing various properties of Canon's video modes */
 static inline int get_video_mode_index()
@@ -324,7 +326,7 @@ static int cmos_vidmode_ok = 0;
 static uint16_t reglog_cmos[32];
 static volatile int reglog_cmos_n = 0;
 static volatile int reglog_dirty = 0;
-static volatile int reglog_cmos6_new = -1;      /* last CMOS[6] value we wrote */
+static volatile int reglog_cmos6_new = -1;      /* last CMOS override we wrote, (reg << 12) | value */
 static volatile int reglog_800c_new = -1;       /* last ADTG 0x800C value we wrote */
 
 static const uint16_t reglog_adtg_regs[] = {
@@ -390,7 +392,7 @@ static void reglog_print()
         (int) shamem_read(0xC0F06804), (int) shamem_read(0xC0F06014), (int) shamem_read(0xC0F06008),
         raw_info.width, raw_info.height);
     /* what we sent instead of Canon's values (the lists below are Canon's) */
-    printf("[crop] ours: CMOS[6]=%x 800c=%x\n", reglog_cmos6_new, reglog_800c_new);
+    printf("[crop] ours: CMOS=%x 800c=%x\n", reglog_cmos6_new, reglog_800c_new);
 
     char line[160];
     int len = snprintf(line, sizeof(line), "[crop] CMOS:");
@@ -536,35 +538,20 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 
     if (is_1300D)
     {
-        /* 1300D: the CMOS registers are shifted by one compared to the 700D.
-         * CMOS[6] is 0x800 in 720p (the value 700D has in CMOS[7]):
-         * start/stop scanning line, very large increments.
-         * With every 3rd line read instead of every 5th (ADTG 0x800C, see
-         * adtg_hook), the full window doesn't fit in the frame (image wraps,
-         * bottom goes black), so narrow it like on 700D.
-         * Tunable from the menu: CMOS[1] lo/hi act on CMOS[6] here. */
+        /* 1300D: the register for the vertical window isn't known yet.
+         * Writing the 700D window value, PACK12(6,29), to CMOS[6] (0x800 in
+         * 720p, like 700D CMOS[7]) gave a black image, so that's not it.
+         * For finding it on the camera, the advanced menu entries
+         * "1300D CMOS reg/value" override one CMOS register in 3x3 720p. */
         reglog_cmos6_new = -1;
-        if (crop_preset == CROP_PRESET_3x3_1X && is_720p())
+        if (crop_preset == CROP_PRESET_3x3_1X && is_720p() &&
+            t_cmos_reg >= 0 && t_cmos_reg <= 7)
         {
-            int window_ok = 0;
-            for (uint16_t * buf = data_buf; *buf != 0xFFFF; buf++)
-            {
-                if (((*buf) >> 12) == 6 && ((*buf) & 0xFFF) == 0x800)
-                {
-                    window_ok = 1;
-                }
-            }
-
-            if (window_ok)
-            {
-                cmos_new[6] = (cmos1_lo || cmos1_hi)
-                    ? PACK12(cmos1_lo, cmos1_hi)
-                    : PACK12(6,29);
-                reglog_cmos6_new = cmos_new[6];
-            }
+            cmos_new[t_cmos_reg] = t_cmos_val & 0xFFF;
+            reglog_cmos6_new = (t_cmos_reg << 12) | (t_cmos_val & 0xFFF);
         }
     }
-    
+
     if (is_5D3)
     {
         switch (crop_preset)
@@ -681,7 +668,7 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         switch (crop_preset)
         {
             case CROP_PRESET_3x3_1X:
-                /* 1300D: handled above (CMOS[6]) */
+                /* 1300D: vertical window register not known yet, see above */
                 if (is_1300D)
                 {
                     break;
@@ -695,8 +682,8 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         }
     }
 
-    /* menu overrides (1300D: applied to CMOS[6] above) */
-    if ((cmos1_lo || cmos1_hi) && !is_1300D)
+    /* menu overrides */
+    if (cmos1_lo || cmos1_hi)
     {
         cmos_new[1] = PACK12(cmos1_lo,cmos1_hi);
     }
@@ -1741,7 +1728,7 @@ static struct menu_entry crop_rec_menu[] =
                 .priv   = &cmos1_lo,
                 .max    = 63,
                 .unit   = UNIT_DEC,
-                .help   = "Start scanline (very rough). Use for vertical positioning. 1300D: CMOS[6].",
+                .help   = "Start scanline (very rough). Use for vertical positioning.",
                 .advanced = 1,
             },
             {
@@ -1760,6 +1747,24 @@ static struct menu_entry crop_rec_menu[] =
                 .unit   = UNIT_HEX,
                 .help   = "Horizontal position / binning.",
                 .help2  = "Use for horizontal centering.",
+                .advanced = 1,
+            },
+            {
+                .name   = "1300D CMOS reg",
+                .priv   = &t_cmos_reg,
+                .min    = -1,
+                .max    = 7,
+                .unit   = UNIT_DEC,
+                .help   = "1300D bring-up: CMOS register to override in 3x3 720p (-1 = off).",
+                .help2  = "Canon's values are in Debug -> Save console log.",
+                .advanced = 1,
+            },
+            {
+                .name   = "1300D CMOS value",
+                .priv   = &t_cmos_val,
+                .max    = 0xFFF,
+                .unit   = UNIT_HEX,
+                .help   = "1300D bring-up: value written to the CMOS register above.",
                 .advanced = 1,
             },
             MENU_ADVANCED_TOGGLE,
