@@ -24,6 +24,7 @@ static int is_5D3 = 0;
 static int is_6D = 0;
 static int is_EOSM = 0;
 static int is_basic = 0;
+static int is_1300D = 0;
 
 static CONFIG_INT("crop.preset", crop_preset_index, 0);
 static CONFIG_INT("crop.shutter_range", shutter_range, 0);
@@ -317,6 +318,104 @@ static inline int FAST calc_yres_delta()
 
 static int cmos_vidmode_ok = 0;
 
+/* 1300D bring-up: log the CMOS/ADTG registers Canon writes in each video mode.
+ * The hooks only copy values; crop_rec_polling_cbr prints them, so they end up
+ * in Debug -> Save console log. To be removed once the presets are tuned. */
+static uint16_t reglog_cmos[32];
+static volatile int reglog_cmos_n = 0;
+static volatile int reglog_dirty = 0;
+
+static const uint16_t reglog_adtg_regs[] = {
+    0x8000, 0x800C, 0x805E, 0x8060, 0x8172, 0x8173, 0x8178, 0x8179,
+    0x8196, 0x8197, 0x82B6, 0x82F8, 0x82F9, 0x8806,
+};
+static uint16_t reglog_adtg_val[COUNT(reglog_adtg_regs)][16];  /* [reg][chip select] */
+static uint16_t reglog_adtg_seen[COUNT(reglog_adtg_regs)];     /* chip select bitmask */
+
+static void FAST reglog_cmos_capture(uint16_t * data_buf)
+{
+    int n = 0;
+    int changed = 0;
+    while (data_buf[n] != 0xFFFF && n < COUNT(reglog_cmos))
+    {
+        if (n >= reglog_cmos_n || reglog_cmos[n] != data_buf[n])
+        {
+            changed = 1;
+        }
+        reglog_cmos[n] = data_buf[n];
+        n++;
+    }
+    if (n != reglog_cmos_n) changed = 1;
+    reglog_cmos_n = n;
+    if (changed) reglog_dirty = 1;
+}
+
+static void FAST reglog_adtg_capture(uint32_t cs, uint32_t * data_buf)
+{
+    for (uint32_t * buf = data_buf; *buf != 0xFFFFFFFF; buf++)
+    {
+        int reg = (*buf) >> 16;
+        int val = (*buf) & 0xFFFF;
+        for (int i = 0; i < COUNT(reglog_adtg_regs); i++)
+        {
+            if (reg == reglog_adtg_regs[i])
+            {
+                for (int c = 0; c < 16; c++)
+                {
+                    if ((cs & 0xF) & (1 << c))
+                    {
+                        if (!(reglog_adtg_seen[i] & (1 << c)) || reglog_adtg_val[i][c] != val)
+                        {
+                            reglog_dirty = 1;
+                        }
+                        reglog_adtg_val[i][c] = val;
+                        reglog_adtg_seen[i] |= (1 << c);
+                    }
+                }
+            }
+        }
+    }
+}
+
+static void reglog_print()
+{
+    if (!reglog_dirty) return;
+    reglog_dirty = 0;
+
+    printf("[crop] res=%d fps=%d zoom=%d preset=%d vidmode_ok=%d\n",
+        video_mode_resolution, video_mode_fps, lv_dispsize, crop_preset, cmos_vidmode_ok);
+    printf("[crop] 6804=%x 6014=%x 6008=%x raw=%dx%d\n",
+        (int) shamem_read(0xC0F06804), (int) shamem_read(0xC0F06014), (int) shamem_read(0xC0F06008),
+        raw_info.width, raw_info.height);
+
+    char line[160];
+    int len = snprintf(line, sizeof(line), "[crop] CMOS:");
+    for (int i = 0; i < reglog_cmos_n && len < (int) sizeof(line) - 8; i++)
+    {
+        len += snprintf(line + len, sizeof(line) - len, " %d:%03x", reglog_cmos[i] >> 12, reglog_cmos[i] & 0xFFF);
+    }
+    printf("%s\n", line);
+
+    len = snprintf(line, sizeof(line), "[crop] ADTG:");
+    for (int i = 0; i < COUNT(reglog_adtg_regs); i++)
+    {
+        for (int c = 0; c < 16; c++)
+        {
+            if ((reglog_adtg_seen[i] & (1 << c)) && len < (int) sizeof(line) - 20)
+            {
+                len += snprintf(line + len, sizeof(line) - len, " %x[%x]=%x", 1 << c, reglog_adtg_regs[i], reglog_adtg_val[i][c]);
+            }
+        }
+        if (len > 110)
+        {
+            printf("%s\n", line);
+            len = snprintf(line, sizeof(line), "[crop] ADTG:");
+        }
+    }
+    printf("%s\n", line);
+}
+
+
 /* return value:
  *  1: registers checked and appear OK (1080p/720p video mode)
  *  0: registers checked and they are not OK (other video mode)
@@ -396,6 +495,11 @@ static int FAST check_cmos_vidmode(uint16_t* data_buf)
 
 static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
+    if (is_1300D)
+    {
+        reglog_cmos_capture((uint16_t*) regs[0]);
+    }
+
     /* make sure we are in 1080p/720p mode */
     if (!is_supported_mode())
     {
@@ -542,7 +646,14 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         switch (crop_preset)
         {
             case CROP_PRESET_3x3_1X:
+                /* 1300D: only touch 720p; register 7 in its other modes is not known yet */
+                if (is_1300D && !is_720p())
+                {
+                    break;
+                }
+
                 /* start/stop scanning line, very large increments */
+                /* 1300D: 700D value, to be checked on the camera */
                 cmos_new[7] = (is_6D) ? PACK12(37,10) : PACK12(6,29);
                 break;            
             default:
@@ -701,6 +812,11 @@ extern WEAK_FUNC(ret_0) void fps_override_shutter_blanking();
 
 static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
+    if (is_1300D)
+    {
+        reglog_adtg_capture(regs[0], (uint32_t*) regs[1]);
+    }
+
     if (!is_supported_mode() || !cmos_vidmode_ok)
     {
         /* don't patch other video modes */
@@ -1709,6 +1825,11 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     /* also check at startup */
     static int lv_dirty = 1;
 
+    if (is_1300D && lv)
+    {
+        reglog_print();
+    }
+
     int menu_shown = gui_menu_shown();
     if (lv && menu_shown)
     {
@@ -2019,6 +2140,24 @@ static unsigned int crop_rec_init()
         crop_rec_menu[0].help       = crop_choices_help_basic;
         crop_rec_menu[0].help2      = crop_choices_help2_basic;
     }      
+    else if (is_camera("1300D", "1.1.0"))
+    {
+        /* both in ROM (patched with cache lockdown); found from the
+         * "[REG] ############ Start CMOS" and "[REG] @@@@@@@@@@@@ Start ADTG" debug messages */
+        CMOS_WRITE = 0xFE3AA3E4;
+        MEM_CMOS_WRITE = 0xE92D41F0;
+
+        ADTG_WRITE = 0xFE3AA1C8;
+        MEM_ADTG_WRITE = 0xE92D47F0;
+
+        is_1300D = 1;
+        is_basic = 1;
+        crop_presets                = crop_presets_basic;
+        crop_rec_menu[0].choices    = crop_choices_basic;
+        crop_rec_menu[0].max        = COUNT(crop_choices_basic) - 1;
+        crop_rec_menu[0].help       = crop_choices_help_basic;
+        crop_rec_menu[0].help2      = crop_choices_help2_basic;
+    }
     menu_add("Movie", crop_rec_menu, COUNT(crop_rec_menu));
     lvinfo_add_items (info_items, COUNT(info_items));
 
