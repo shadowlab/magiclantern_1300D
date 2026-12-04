@@ -463,7 +463,7 @@ static int FAST check_cmos_vidmode(uint16_t* data_buf)
             }
         }
         
-        if (is_basic && !is_6D)
+        if (is_basic && !is_6D && !is_1300D)
         {
             if (reg == 7)
             {
@@ -525,6 +525,14 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     
     if (ret != 1)
     {
+        return;
+    }
+
+    if (is_1300D)
+    {
+        /* 1300D: CMOS register layout differs from the 700D (register 7 is
+         * 0x401 / 0x001, not 0x800), and the register for the vertical window
+         * isn't known yet, so leave CMOS alone; see adtg_hook */
         return;
     }
 
@@ -895,8 +903,27 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         adtg_new[1] = (struct adtg_new) {6, 0x805E, shutter_blanking};
     }
 
+    if (is_1300D)
+    {
+        /* 1300D, first test: 3x3 in 720p by changing only the vertical
+         * line skipping, ADTG[0x800C], from 4 (every 5th line, as Canon sets
+         * in 720p) to 2 (every 3rd line, as in the 30 fps modes).
+         * Only when Canon writes 4, so no other mode is touched.
+         * No PowerSave/ReadOut timing changes: they are computed from
+         * 0xC0F06804, which reads as 0 on this camera. */
+        if (crop_preset == CROP_PRESET_3x3_1X)
+        {
+            for (uint32_t * buf = data_buf; *buf != 0xFFFFFFFF; buf++)
+            {
+                if (((*buf) >> 16) == 0x800C && ((*buf) & 0xFFFF) == 4)
+                {
+                    adtg_new[2] = (struct adtg_new) {6, 0x800C, 2};
+                }
+            }
+        }
+    }
     /* hopefully generic; to be tested later */
-    if (1)
+    else if (1)
     {
         switch (crop_preset)
         {

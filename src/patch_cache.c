@@ -381,7 +381,7 @@ static int check_jump_range(uint32_t pc, uint32_t dest)
     
     if (dest != new_dest)
     {
-        printf("Jump range error: %x -> %x\n", pc, dest);
+        /* not an error by itself: patch_hook_function falls back to a long jump */
         return 0;
     }
     
