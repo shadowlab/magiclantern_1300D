@@ -1,0 +1,123 @@
+# Builds the 1300D zips on every push and pull request.
+# Pushes to the default branch (1300D_1.1.0) publish a release tagged
+# 1300D-build-<run number>; tags named 1300D-v* publish a versioned release.
+# Every release carries the 1.1.0 zip under a fixed name, so
+#   https://github.com/<owner>/<repo>/releases/latest/download/magiclantern-1300D.110.zip
+# is always the newest build.
+# No Canon ROM or RAM dumps are used or published here.
+name: Build 1300D
+
+on:
+  push:
+    branches: ['**']
+    tags: ['1300D-v*']
+    paths-ignore: ['**.md', 'doc/**']
+  pull_request:
+    paths-ignore: ['**.md', 'doc/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-1300d-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-arm-none-eabi python3-docutils zip
+          arm-none-eabi-gcc --version | head -1
+
+      - name: Build 1300D.110 (firmware 1.1.0)
+        run: make -C platform/1300D.110 -j"$(nproc)" > build-110.log 2>&1 || { tail -n 80 build-110.log; exit 1; }
+
+      - name: Build 1300D.120 (firmware 1.2.0, build check only)
+        run: make -C platform/1300D.120 -j"$(nproc)" > build-120.log 2>&1 || { tail -n 80 build-120.log; exit 1; }
+
+      - name: Package
+        id: pkg
+        run: |
+          short=$(git rev-parse --short HEAD)
+          mkdir -p dist
+          cp platform/1300D.110/build/magiclantern.zip dist/magiclantern-1300D.110.zip
+          cp platform/1300D.110/build/magiclantern.zip "dist/magiclantern-1300D.110-$short.zip"
+          cp platform/1300D.120/build/magiclantern.zip "dist/magiclantern-1300D.120-$short-untested.zip"
+          echo "short=$short" >> "$GITHUB_OUTPUT"
+          size() { stat -c %s "$1"; }
+          {
+            echo "### 1300D build \`$short\`"
+            echo ""
+            echo "| File | Bytes |"
+            echo "|---|---|"
+            echo "| 1.1.0 autoexec.bin | $(size platform/1300D.110/build/autoexec.bin) |"
+            echo "| 1.1.0 magiclantern.zip | $(size platform/1300D.110/build/magiclantern.zip) |"
+            echo "| 1.2.0 magiclantern.zip (untested) | $(size platform/1300D.120/build/magiclantern.zip) |"
+            echo ""
+            echo "Warnings (1.1.0): $(grep -c 'warning:' build-110.log || true)"
+            echo ""
+            echo "Modules in the 1.1.0 zip:"
+            unzip -Z1 dist/magiclantern-1300D.110.zip | grep '\.mo$' | sed 's|.*/||; s|^|- |'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: magiclantern-1300D-${{ steps.pkg.outputs.short }}
+          path: |
+            dist/*.zip
+            build-*.log
+          retention-days: 30
+
+  release:
+    needs: build
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) ||
+       startsWith(github.ref, 'refs/tags/1300D-v'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: magiclantern-1300D-*
+          merge-multiple: true
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          short=${SHA:0:7}
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            tag=${GITHUB_REF#refs/tags/}
+            title="1300D $tag"
+          else
+            tag=1300D-build-${GITHUB_RUN_NUMBER}
+            title="1300D build ${GITHUB_RUN_NUMBER} ($short)"
+          fi
+          subject=$(printf '%s\n' "$MSG" | head -n 1)
+          cat > notes.md <<EOF
+          Automated build of \`$short\`: $subject
+
+          - **magiclantern-1300D.110.zip**: Canon firmware 1.1.0. The same file is always at
+            https://github.com/$REPO/releases/latest/download/magiclantern-1300D.110.zip
+          - **magiclantern-1300D.110-$short.zip**: the same build, named by commit.
+          - **magiclantern-1300D.120-$short-untested.zip**: firmware 1.2.0. Built only; it has never run on a camera.
+
+          Unzip onto a card that has the ML bootflag set. Use at your own risk.
+          EOF
+          gh release create "$tag" --repo "$REPO" --target "$SHA" --title "$title" --notes-file notes.md --latest \
+            dist/magiclantern-1300D.110.zip \
+            "dist/magiclantern-1300D.110-$short.zip" \
+            "dist/magiclantern-1300D.120-$short-untested.zip"
