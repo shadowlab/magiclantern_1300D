@@ -187,3 +187,6 @@
 /** Holding SRM memory in LiveView brings up Canon's BUSY screen, so don't let
  *  the generic malloc fall back to it (explicit srm_malloc_suite still works) **/
 #define CONFIG_MEMORY_SRM_NO_GENERIC
+
+/** Debug -> Save console log: keeps 8 KB of console output for ML/CONSOLE.LOG **/
+#define CONFIG_CONSOLE_SAVE_LOG

@@ -1445,12 +1445,85 @@ static void check_dup_frame(frame_buf_t *buffer)
     }
 }
 
+/* Without raw_twk, the raw preview in raw.c can only draw 14-bit data.
+ * Repack 10/12-bit frames to 14-bit for it (values scaled up, so black and
+ * white levels scale the same way). The data is ML's usual layout: a
+ * big-endian bit stream stored in little-endian 16-bit words. */
+static void *mlv_play_conv_buf = NULL;
+static uint32_t mlv_play_conv_size = 0;
+
+static void mlv_play_repack_14bit(const uint16_t *src, uint16_t *dst, uint32_t pixels, uint32_t bpp)
+{
+    uint32_t in_acc = 0, in_bits = 0;
+    uint32_t out_acc = 0, out_bits = 0;
+    const uint32_t mask = (1 << bpp) - 1;
+    const uint32_t shift = 14 - bpp;
+
+    for (uint32_t i = 0; i < pixels; i++)
+    {
+        while (in_bits < bpp)
+        {
+            in_acc = (in_acc << 16) | *src++;
+            in_bits += 16;
+        }
+        in_bits -= bpp;
+        uint32_t value = ((in_acc >> in_bits) & mask) << shift;
+
+        out_acc = (out_acc << 14) | value;
+        out_bits += 14;
+        while (out_bits >= 16)
+        {
+            out_bits -= 16;
+            *dst++ = (out_acc >> out_bits) & 0xFFFF;
+        }
+    }
+
+    if (out_bits)
+    {
+        *dst = (out_acc << (16 - out_bits)) & 0xFFFF;
+    }
+}
+
+static void mlv_play_free_conv_buf()
+{
+    if (mlv_play_conv_buf)
+    {
+        fio_free(mlv_play_conv_buf);
+        mlv_play_conv_buf = NULL;
+        mlv_play_conv_size = 0;
+    }
+}
+
 static void mlv_play_render_frame(frame_buf_t *buffer)
 {
     raw_info.buffer = buffer->frameBufferAligned;
     raw_info.bits_per_pixel = buffer->bitDepth;
     raw_info.black_level = buffer->blackLevel;
     raw_info.white_level = buffer->whiteLevel;
+
+    if (!raw_twk_available() && (buffer->bitDepth == 10 || buffer->bitDepth == 12))
+    {
+        uint32_t pixels = buffer->xRes * buffer->yRes;
+        uint32_t size = pixels * 14 / 8 + 0x1000;
+
+        if (size > mlv_play_conv_size)
+        {
+            mlv_play_free_conv_buf();
+            mlv_play_conv_buf = fio_malloc(size + 0x1000);
+            mlv_play_conv_size = mlv_play_conv_buf ? size : 0;
+        }
+
+        if (mlv_play_conv_buf)
+        {
+            void *aligned = (void *) (((uint32_t)mlv_play_conv_buf + 0x1000) & ~0xFFF);
+            mlv_play_repack_14bit(buffer->frameBufferAligned, aligned, pixels, buffer->bitDepth);
+            raw_info.buffer = aligned;
+            raw_info.black_level = buffer->blackLevel << (14 - buffer->bitDepth);
+            raw_info.white_level = buffer->whiteLevel << (14 - buffer->bitDepth);
+            raw_info.bits_per_pixel = 14;
+        }
+    }
+
     raw_set_geometry(buffer->xRes, buffer->yRes, 0, 0, 0, 0);
 
     /* fixme: read aspect ratio from metadata */
@@ -2531,6 +2604,8 @@ static void mlv_play_leave_playback()
     {
         info_led_blink(1, 100, 100);
     }
+
+    mlv_play_free_conv_buf();
     
     /* clean up buffers - free memories and all buffers */
     while(1)
