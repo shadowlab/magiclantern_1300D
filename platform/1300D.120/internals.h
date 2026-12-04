@@ -172,3 +172,21 @@
 #define CONFIG_TASK_ATTR_STRUCT_V2
 // WTF
 #define CONFIG_MALLOC_STRUCT_V2
+
+/** DryOS asserts (KerTask.c:191) instead of returning an error when
+ *  task_create can't allocate the stack; skip ML's stack-size probe **/
+#define CONFIG_TASK_CREATE_FAIL_ASSERTS
+
+/** 256 MB of RAM (ML's Free Memory map assumes 512 MB by default) **/
+#define CONFIG_RAM_SIZE_MB 256
+
+/** No external microphone jack. PROP_MIC_INSERTED still fires (e.g. when
+ *  a picture is taken in LiveView), so don't show "Microphone connected" **/
+#define CONFIG_NO_MIC_JACK
+
+/** Holding SRM memory in LiveView brings up Canon's BUSY screen, so don't let
+ *  the generic malloc fall back to it (explicit srm_malloc_suite still works) **/
+#define CONFIG_MEMORY_SRM_NO_GENERIC
+
+/** Debug -> Save console log: keeps 8 KB of console output for ML/CONSOLE.LOG **/
+#define CONFIG_CONSOLE_SAVE_LOG

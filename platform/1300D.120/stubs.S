@@ -4,6 +4,10 @@
  * These are the functions that we can call from our tasks
  * in the Canon 1.2.0 firmware for the 1300d / Rebel T6.
  *
+ * NOTE: not checked against a 1.2.0 ROM dump. Stubs marked FIXME disagree
+ * with the ROM-checked 1300D.110 stubs and the per-region address shift
+ * between 1.1.0 and 1.2.0 (0, -0x44, +0x7c, +0x1dc).
+ *
  */
 /*
  * Copyright (C) 2022 Magic Lantern Team
@@ -93,6 +97,7 @@ NSTUB(    0x31604,  sounddev)                               // in sounddev_task
 NSTUB(0xfe2b3c18, _audio_ic_read) // FE2B3A3C
 NSTUB(0xfe2b38b0, _audio_ic_write) // posible sub_FE2B3A18
 NSTUB(0xfe8c323c,  audio_thresholds)                        // find "ALV_Initialize", then pointer to "AudioLevel", thresholds are following array of 41 values
+// FIXME unverified: 1.1.0 has this table at 0xfe8c32cc; shift of this data area in 1.2.0 unknown
 NSTUB(0xfe108a70,  sounddev_active_in)                      // "SoundDevActiveIn" (CHECK)
 NSTUB(0xfe108660,  sounddev_task)                           // "[SND] _SoundDeviceTask"
 // NSTUB(    ???, _audio_ic_write_bulk)                     /* present on 6D.116 */
@@ -129,6 +134,7 @@ NSTUB(0xfe2f8dd4,  dialog_set_property_str)
 
 /** Dialog handlers **/
 NSTUB(0xfe5acec8,  ErrCardForLVApp_handler)                 // LiveViewErrorApp, as in 60D
+// FIXME suspect: 1.1.0 is 0xfe5ac378, neighbours shift +0x1dc in 1.2.0 -> expected 0xfe5ac554
 NSTUB(0xfe455918,  ErrForCamera_handler)                    // ERR70, ERR80 etc (DlgErrForCamera.c, AJ_DIALOG.HANDLER_DlgErrForCamera.c)
 NSTUB(0xfe48876c,  HideUnaviFeedBack_maybe)                 // look for StartUnaviFeedBackTimer
 NSTUB(0xfe48d324,  LiveViewApp_handler)
@@ -164,10 +170,14 @@ NSTUB(0xfe29e9d8,  UnregisterEDmacCompleteCBR)
 NSTUB(0xfe29eb04,  UnregisterEDmacPopCBR)
 
 /** Electronic Level **/
+// FIXME suspect: on 1.1.0 the function starts with LDR R1 one instruction before its PUSH
+// (0xfe2eb038); 0xfe2eb218 = 1.1.0 PUSH + 0x1dc, skipping that LDR. Expected 0xfe2eb214.
 NSTUB(0xfe2eb218,  GUI_SetRollingPitchingLevelStatus)
 
 /** Engio **/
 NSTUB(0xfe29f8c0, _EngDrvOut)
+// FIXME suspect: 1.1.0 is 0xfe29fbf0, neighbours (_EngDrvOut, shamem_read, EDmac) shift +0x7c
+// -> expected 0xfe29fc6c; this value matches a different 1.1.0 function (0xfe29fb70)
 NSTUB(0xfe29fbec, _engio_write)
 NSTUB(0xfe29f7b0,  shamem_read)                             // AJ_0x8FB0_engio_struct_n_R0_manipulation_to_get_ptr
 // NSTUB(    ???,  EngDrvOut)                               /* present on 7D_MASTER.203 */
@@ -183,6 +193,8 @@ NSTUB(0xfe2be968,  TryPostStageEvent_end)                   /* present on 6D.113
 
 /** ExMem **/
 NSTUB(0xfe122b34,  AddMemoryChunk) // ????
+// FIXME suspect: 1.1.0 is 0xfe122c84, neighbours shift -0x44 -> expected 0xfe122c40;
+// 600D/1100D/60D/550D all have AddMemoryChunk 0x2a0-0x2a4 after CreateMemorySuite (here 0x194)
 NSTUB(0xfe1250d4,  AllocateContinuousMemoryResource)        // m_pfContAllocMemoryCBR
 NSTUB(0xfe125088,  AllocateMemoryResource)                  // m_pfAllocMemoryCBR
 NSTUB(0xfe1221bc,  CreateMemoryChunk)
@@ -257,6 +269,8 @@ NSTUB(    0x75D0,  msg_queue_receive)
 /** PTP **/
 NSTUB(0xfe36ef30,  ptp_register_handler)
 NSTUB(0xfe1fdb6c,  ptpPropSetUILock)                        /* present on 650D.104, 700D.113 */
+// FIXME suspect: 1.1.0 is 0xfe1fdbe8 (logs "PtpPropSetUILock"); this is 1.1.0 - 0x7c, but nearby
+// code shifts by -0x44 or +0x7c in 1.2.0 -> expected 0xfe1fdba4 or 0xfe1fdc64
 
 /** Properties **/
 NSTUB(0xfe10c5b0, _prop_cleanup)

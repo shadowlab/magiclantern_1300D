@@ -1,0 +1,15 @@
+# Module names in this file will be included in the cam magiclantern.zip
+bench
+file_man
+arkanoid
+lua
+selftest
+ettr
+img_name
+autoexpo
+deflick
+adv_int
+silent
+mlv_lite
+mlv_play
+crop_rec

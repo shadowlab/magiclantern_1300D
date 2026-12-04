@@ -269,7 +269,7 @@ static int get_default_white_level()
    //~ { "Canon EOS 550D", 0, 0x3dd7,
    //~	{  6941,-1164,-857,-3825,11597,2534,-416,1540,6039 } },
     #define CAM_COLORMATRIX1                        \
-      6461, 10000,     -1164, 10000,    -857, 10000,\
+      6941, 10000,     -1164, 10000,    -857, 10000,\
      -3825, 10000,     11597, 10000,    2534, 10000,\
       -416, 10000,      1540, 10000,    6039, 10000
 #endif
@@ -324,7 +324,7 @@ static int get_default_white_level()
 	//~{ 4920,616,-593,-6493,13964,2784,-1774,3178,7005 } },
     #define CAM_COLORMATRIX1                       \
      4920, 10000,      616, 10000,    -593, 10000, \
-    -6493, 10000,    12964, 10000,    2784, 10000, \
+    -6493, 10000,    13964, 10000,    2784, 10000, \
     -1774, 10000,     3178, 10000,    7005, 10000
 #endif
 
@@ -357,13 +357,12 @@ static int get_default_white_level()
 #endif
 
 #ifdef CONFIG_1300D
-	// PLACEHOLDER DATA FROM 600D TO BUILD HELLOWORLD
-        //~ { "Canon EOS 1300D", 0, 0x3510,
-        //~ { 6461,-907,-882,-4300,12184,2378,-819,1944,5931 } },
+    //~ { "Canon EOS 1300D", 0, 0x37c2,
+    //~ { 6939,-1016,-866,-4428,12473,2177,-1175,2178,6162 } },
     #define CAM_COLORMATRIX1                       \
-      6461, 10000,     -907, 10000,    -882, 10000,\
-    -4300, 10000,    12184, 10000,    2378, 10000, \
-     -819, 10000,     1944, 10000,    5931, 10000
+      6939, 10000,    -1016, 10000,    -866, 10000,\
+    -4428, 10000,    12473, 10000,    2177, 10000, \
+    -1175, 10000,     2178, 10000,    6162, 10000
 #endif
 
 #ifdef CONFIG_70D
@@ -991,6 +990,18 @@ int raw_update_params_work()
         skip_left = zoom ? 72 : 68;
         #endif
 
+        #ifdef CONFIG_1300D
+        // measured from silent-picture DNGs on a 1300D:
+        // photo and 1080p movie LV (1888x1181): image starts at row 26 /
+        // column 152, last 2 columns are border.
+        // 5x zoom (2520x1107): 26 rows of optical black on top, no side
+        // borders, last row is saturated (all 16382).
+        skip_top    = 26;
+        skip_left   = zoom ? 0 : 152;
+        skip_right  = zoom ? 0 : 2;
+        skip_bottom = zoom ? 1 : 0;
+        #endif
+
         #ifdef CONFIG_60D
         skip_top    = 26;
         skip_left   = zoom ? 0 : mv640crop ? 150 : 152;
@@ -1129,7 +1140,8 @@ int raw_update_params_work()
         height--;
         #endif
 
-        #if defined(CONFIG_550D) || defined(CONFIG_60D) || defined(CONFIG_600D)
+        /* 1300D: same 5344x3516 sensor layout as 550D/600D/60D (LibRaw: left 142, top 51) */
+        #if defined(CONFIG_550D) || defined(CONFIG_60D) || defined(CONFIG_600D) || defined(CONFIG_1300D)
         skip_left = 142;
         skip_top = 52;
         #endif
@@ -1952,6 +1964,14 @@ static int autodetect_black_level(int* black_mean, int* black_stdev_x100)
         /* for dual iso: increase tolerance of the cleaner exposure (there is interference from the noisier one) */
         int ref_stdev = MAX(stdev1, stdev2);
 
+        /* real optical black always has some noise; a perfectly flat area
+         * means the raw buffer was not filled yet (e.g. all zeros right after
+         * enabling the raw stream) - don't accept it as black level */
+        if (ref_stdev == 0)
+        {
+            return 0;
+        }
+
         if (!black_level_check_left(mean1, ref_stdev, y1, y2))
         {
             return 0;
@@ -2205,7 +2225,7 @@ int raw_lv_settings_still_valid()
 #define QG ((int)(q->g_lo | (q->g_hi << 2)))
 #define QH ((int)(q->h))
 
-static void FAST raw_preview_color_work(void* raw_buffer, void* lv_buffer, int y1, int y2)
+static void FAST raw_preview_color_work(void* raw_buffer, void* lv_buffer, int y1, int y2, int y_step)
 {
     dbg_printf("Raw color preview...\n");
 
@@ -2259,9 +2279,16 @@ static void FAST raw_preview_color_work(void* raw_buffer, void* lv_buffer, int y
     for (int x = x1; x < x2; x++)
         lv2rx[x] = LV2RAW_X(x) & ~1;
 
-    /* full-res vertically */
+    /* full-res vertically, or every y_step-th line, copied to the lines below it */
     for (int y = y1; y < y2; y++)
     {
+        if (y_step > 1 && (y - y1) % y_step)
+        {
+            int ys = y - (y - y1) % y_step;
+            memcpy(&lv32[LV(0,y)/4], &lv32[LV(0,ys)/4], vram_lv.pitch);
+            continue;
+        }
+
         int yr = LV2RAW_Y(y) & ~1;
 
         if (yr <= preview_rect_y || yr >= preview_rect_y + preview_rect_h)
@@ -2436,9 +2463,13 @@ void FAST raw_preview_fast_ex(void* raw_buffer, void* lv_buffer, int y1, int y2,
             raw_preview_fast_work(raw_buffer, lv_buffer, y1, y2);
             break;
 
+        case RAW_PREVIEW_COLOR_HALFLINES:
+            raw_preview_color_work(raw_buffer, lv_buffer, y1, y2, 2);
+            break;
+
         case RAW_PREVIEW_COLOR_HALFRES:
         default:
-            raw_preview_color_work(raw_buffer, lv_buffer, y1, y2);
+            raw_preview_color_work(raw_buffer, lv_buffer, y1, y2, 1);
             break;
     }
 }

@@ -77,8 +77,11 @@ struct gain_struct
     unsigned                sig2;
 };
 
+/* sem is created by my_sounddev_task (CONFIG_AUDIO_CONTROLS only);
+ * until then it stays NULL and must not be given -- DryOS asserts
+ * on invalid semaphore handles (seen on 1300D at startup) */
 static struct gain_struct gain = {
-    .sem                    = (void*) 1,
+    .sem                    = NULL,
 };
 
 
@@ -910,6 +913,7 @@ audio_reg_dump_once()
 int mic_inserted = -1;
 PROP_HANDLER( PROP_MIC_INSERTED )
 {
+#ifndef CONFIG_NO_MIC_JACK
     if (mic_inserted != -1)
         {
             NotifyBox(2000,
@@ -918,6 +922,7 @@ PROP_HANDLER( PROP_MIC_INSERTED )
                       "connected" :
                       "disconnected");
         }
+#endif
     
     mic_inserted = buf[0];
     
@@ -1061,7 +1066,7 @@ enable_recording(int mode)
             #if defined(CONFIG_600D) || defined(CONFIG_7D)
             audio_configure(1);
             #else
-            give_semaphore( gain.sem );
+            if (gain.sem) give_semaphore( gain.sem );
             #endif
             break;
         case 1:
@@ -1076,7 +1081,7 @@ enable_recording(int mode)
 // to be called from some other tasks that may mess with audio 
 static void audio_force_reconfigure() 
 {
-    give_semaphore( gain.sem ); 
+    if (gain.sem) give_semaphore( gain.sem ); 
 }
 
 static void

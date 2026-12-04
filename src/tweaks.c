@@ -377,8 +377,15 @@ static CONFIG_INT("play.quick.zoom", quickzoom, 2);
 #define PLAY_ACTION_TRIGGER_WHEEL 0
 #define PLAY_ACTION_TRIGGER_LR 1
 #define PLAY_ACTION_TRIGGER_WHEEL_OR_LR 2
+#ifdef CONFIG_1300D
+/* SET in PLAY mode brings up Canon's menu on 1300D, so only the Left/Right
+ * trigger is usable; default to OFF so image browsing isn't taken over */
+static CONFIG_INT("play.set.trigger", play_set_wheel_trigger, 1);
+static CONFIG_INT("play.set.wheel", play_set_wheel_action, 0);
+#else
 static CONFIG_INT("play.set.trigger", play_set_wheel_trigger, 0);
 static CONFIG_INT("play.set.wheel", play_set_wheel_action, 4);
+#endif
 
 static CONFIG_INT("quick.delete", quick_delete, 0);
 
@@ -475,6 +482,10 @@ int handle_set_wheel_play(struct event * event)
         set_maindial_cleanup();
         return 1;
     }
+
+    #ifdef CONFIG_1300D
+    play_set_wheel_trigger = PLAY_ACTION_TRIGGER_LR;
+    #endif
 
     if (play_set_wheel_action &&
        (play_set_wheel_trigger == PLAY_ACTION_TRIGGER_WHEEL || 
@@ -1432,6 +1443,16 @@ int handle_arrow_keys(struct event * event)
     #ifdef CONFIG_600D
     extern int disp_zoom_pressed;
     if (event->param == BGMT_UNPRESS_DISP && !disp_zoom_pressed)
+    {
+        arrow_key_mode_toggle();
+        return 1;
+    }
+    #endif
+
+    #ifdef CONFIG_1300D
+    /* the 1300D DISP button sends BGMT_INFO (no unpress event; checked
+     * with Show GUI events); Canon still cycles its LV displays as well */
+    if (event->param == BGMT_INFO && !IS_FAKE(event))
     {
         arrow_key_mode_toggle();
         return 1;
@@ -3373,8 +3394,9 @@ void display_filter_step(int k)
         /* for new cameras: when you enable a display filter, allocate the output buffer */
         /* some routines (e.g. defishing) use 64-bit operations, so allocate a bit more and align the buffer */
         display_filter_buffer_unaligned = malloc(720*480*2 + 32);
-        display_filter_buffer = ALIGN64SUP(display_filter_buffer_unaligned);
+        display_filter_buffer = display_filter_buffer_unaligned ? ALIGN64SUP(display_filter_buffer_unaligned) : 0;
     }
+    if (!display_filter_buffer) return;   /* out of memory; try again next time */
     #endif
     
     msleep(20);
@@ -3759,6 +3781,16 @@ static struct menu_entry play_menus[] = {
                         .max = 0,
                         .choices = (const char *[]) {"Av+MainDial"},
                         .help = "Use Av+MainDial together to perform selected action.",
+                        .icon_type = IT_DICE,
+                    },
+                    #elif defined(CONFIG_1300D)
+                    {
+                        .name = "Trigger key(s)",
+                        .priv = &play_set_wheel_trigger,
+                        .min = PLAY_ACTION_TRIGGER_LR,
+                        .max = PLAY_ACTION_TRIGGER_LR,
+                        .choices = (const char *[]) {"Left/Right"},   /* indexed from .min */
+                        .help = "Left/Right in PLAY mode (not zoomed). Set Action type OFF to browse.",
                         .icon_type = IT_DICE,
                     },
                     #else

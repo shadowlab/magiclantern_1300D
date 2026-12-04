@@ -71,6 +71,7 @@ CAM_MODULES_DIR = $(BUILD_DIR)/modules
 ML_CAMS = \
     100D.101 \
     1100D.105 \
+    1300D.110 \
     200D.101 \
     500D.111 \
     50D.109 \
@@ -250,6 +251,8 @@ zip_contents:: $(BUILD_DIR)/$(ML_MODULES_SYM_NAME) \
                $(MODULES_DIR)/$(BUILD_DIR)/default_modules_complete | $(BUILD_DIR)
 	$(CP) $(BUILD_DIR)/$(ML_MODULES_SYM_NAME) $(ZIP_MODULES_DIR)/
 	$(CP) $(MODULES_DIR)/$(BUILD_DIR)/*.mo $(CAM_MODULES_DIR)/
+	# drop modules / .hid markers left over from an earlier modules.hidden / modules.included
+	rm -f $(ZIP_MODULES_DIR)/*.hid $(ZIP_MODULES_DIR)/*.mo
 	$(PYTHON) $(PLATFORM_DIR)/create_hid_files.py modules.hidden $(ZIP_MODULES_DIR)
 	$(PYTHON) $(PLATFORM_DIR)/copy_included_modules.py modules.included $(CAM_MODULES_DIR) $(ZIP_MODULES_DIR)
 endif

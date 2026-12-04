@@ -84,16 +84,78 @@ void console_clear()
         console_buffer[i] = ' ';
 }
 
+#ifdef CONFIG_CONSOLE_SAVE_LOG
+/* Keep a larger copy of the console output in RAM (the on-screen console
+ * only holds what fits on screen), so it can be saved to the card from
+ * Debug -> Save console log, e.g. for bug reports. */
+#define SAVE_LOG_SIZE 8192
+static char save_log[SAVE_LOG_SIZE];
+static int save_log_index = 0;
+
+static void console_save_log_task()
+{
+    FILE * f = FIO_CreateFile("ML/CONSOLE.LOG");
+    if (!f)
+    {
+        NotifyBox(3000, "Could not create ML/CONSOLE.LOG");
+        return;
+    }
+
+    if (save_log_index > SAVE_LOG_SIZE)
+    {
+        /* wrapped around: write the oldest part first */
+        int start = save_log_index % SAVE_LOG_SIZE;
+        FIO_WriteFile(f, save_log + start, SAVE_LOG_SIZE - start);
+        FIO_WriteFile(f, save_log, start);
+    }
+    else
+    {
+        FIO_WriteFile(f, save_log, save_log_index);
+    }
+
+    my_fprintf(f, "\n--- %s, lv=%d movie=%d gui_state=%d icu_uilock=%x\n",
+        camera_model, lv, is_movie_mode(), gui_state, icu_uilock);
+    FIO_CloseFile(f);
+    NotifyBox(3000, "Saved ML/CONSOLE.LOG");
+}
+
+static MENU_SELECT_FUNC(console_save_log_select)
+{
+    run_in_separate_task(console_save_log_task, 0);
+}
+
+static struct menu_entry console_save_log_menu[] = {
+    {
+        .name   = "Save console log",
+        .select = console_save_log_select,
+        .help   = "Save recent console messages to ML/CONSOLE.LOG.",
+        .help2  = "Useful for bug reports (memory, raw video, module messages).",
+    },
+};
+#endif
+
 static void console_init()
 {
     #ifdef CONSOLE_DEBUG
     menu_add( "Debug", script_menu, COUNT(script_menu) );
     FIO_RemoveFile("ML/LOGS/console.log");
     #endif
+
+    #ifdef CONFIG_CONSOLE_SAVE_LOG
+    menu_add("Debug", console_save_log_menu, COUNT(console_save_log_menu));
+    #endif
 }
 
 void console_puts(const char* str) // don't DebugMsg from here!
 {
+    #ifdef CONFIG_CONSOLE_SAVE_LOG
+    for (const char* p = str; *p; p++)
+    {
+        save_log[save_log_index % SAVE_LOG_SIZE] = *p;
+        save_log_index++;
+    }
+    #endif
+
     #define NEW_CHAR(c) CONSOLE_BUFFER(console_buffer_index++) = (c)
 
     /* this only runs when compiling with CONFIG_QEMU */

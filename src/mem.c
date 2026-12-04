@@ -299,7 +299,10 @@ static struct mem_allocator allocators[] = {
         .minimum_free_space = 256 * 1024,
     },
 
-#if defined(CONFIG_MEMORY_SRM_NOT_WORKING)
+#if defined(CONFIG_MEMORY_SRM_NOT_WORKING) || defined(CONFIG_MEMORY_SRM_NO_GENERIC)
+    // CONFIG_MEMORY_SRM_NO_GENERIC: SRM is only used through explicit
+    // srm_malloc_suite calls (e.g. 1300D, where holding SRM in LiveView
+    // brings up Canon's BUSY screen).
     // SJE FIXME SRM is not understood well enough to function on these cams,
     // on tested cams (RP, 200D, R, M50), the free function seems to not work
     // somehow.
@@ -1118,8 +1121,13 @@ static int max_shoot_malloc_frag_mem = 0;
 static char shoot_malloc_frag_desc[70] = "";
 static char memory_map[720];
 
-#define MEMORY_MAP_ADDRESS_TO_INDEX(p) ((int)CACHEABLE(p)/1024 * 720 / 512/1024)
-#define MEMORY_MAP_INDEX_TO_ADDRESS(i) ALIGN32((i) * 512 * 1024 / 720 * 1024)
+/* physical RAM covered by the memory map; cameras with less can override
+ * it in internals.h, so the scan below doesn't read past the end of RAM */
+#ifndef CONFIG_RAM_SIZE_MB
+#define CONFIG_RAM_SIZE_MB 512
+#endif
+#define MEMORY_MAP_ADDRESS_TO_INDEX(p) ((int)CACHEABLE(p)/1024 * 720 / CONFIG_RAM_SIZE_MB/1024)
+#define MEMORY_MAP_INDEX_TO_ADDRESS(i) ALIGN32((i) * CONFIG_RAM_SIZE_MB * 1024 / 720 * 1024)
 
 /* fixme: find a way to read the free stack memory from DryOS */
 /* current workaround: compute it by trial and error when you press SET on Free Memory menu item */
@@ -1131,7 +1139,10 @@ static void guess_free_mem_task(void *priv, int delta)
     max_shoot_malloc_mem = 0;
     max_shoot_malloc_frag_mem = 0;
 
-#ifdef CONFIG_DIGIC_678X
+#if defined(CONFIG_TASK_CREATE_FAIL_ASSERTS)
+    /* DryOS asserts (fatal) if task_create can't allocate the stack,
+     * so probing by trial and error would crash the camera. Skip it. */
+#elif defined(CONFIG_DIGIC_678X)
     // SJE only tested on 200D, but there, trying to create
     // a task with a too large stack via stack_size_crit()
     // triggers Err 70.  128 it gets glitchy, 256 dies hard.
@@ -1348,7 +1359,12 @@ static MENU_UPDATE_FUNC(meminfo_display)
 #endif
 
         case 3: // task stack
+#ifdef CONFIG_TASK_CREATE_FAIL_ASSERTS
+            MENU_SET_VALUE("N/A");
+            MENU_SET_WARNING(MENU_WARN_INFO, "Can't be probed safely on this camera.");
+#else
             MENU_SET_VALUE("%s", format_memory_size(max_stack_ack));
+#endif
             guess_needed = 1;
             break;
 

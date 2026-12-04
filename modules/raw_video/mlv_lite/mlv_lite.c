@@ -101,6 +101,8 @@ static int cam_700d = 0;
 static int cam_60d = 0;
 static int cam_100d = 0;
 static int cam_1100d = 0;
+static int cam_1300d = 0;
+static int cam_1300d_any = 0;  /* any firmware version */
 
 static int cam_5d3 = 0;
 static int cam_5d3_113 = 0;
@@ -1496,8 +1498,14 @@ void realloc_buffers()
     /* allocate the entire memory, but only use large chunks */
     /* yes, this may be a bit wasteful, but at least it works */
     /* note: full memory allocation is very slow (1-2 seconds) */
+    /* 1300D: leave some shoot memory free for the raw preview buffer
+     * (display filter, ~675 kB), which is allocated while recording */
+    struct memSuite * headroom = cam_1300d_any ? shoot_malloc_suite_contig(1024 * 1024) : 0;
     shoot_mem_suite = shoot_malloc_suite(0);
-    srm_mem_suite = use_srm_memory ? srm_malloc_suite(0) : 0;
+    if (headroom) shoot_free_suite(headroom);
+    /* 1300D: holding the SRM buffers in LiveView leaves Canon's BUSY screen up
+     * and blocks the GUI (including the ML menu), so don't use them there */
+    srm_mem_suite = (use_srm_memory && !cam_1300d_any) ? srm_malloc_suite(0) : 0;
     info_led_off();
 
     printf("Shoot memory: %s\n", shoot_mem_suite ? format_memory_size(shoot_mem_suite->size) : "N/A");
@@ -1542,7 +1550,7 @@ int setup_buffers()
 
     if (!shoot_mem_suite && !srm_mem_suite)
     {
-        printf("No memory suites.\n");
+        if (!cam_1300d_any) printf("No memory suites.\n");   /* 1300D: normal while idle */
         return 0;
     }
 
@@ -2025,7 +2033,10 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
     }
 
     /* reallocate buffers if needed (only if not recording) */
-    if (realloc && (RAW_IS_IDLE || RAW_IS_PREPARING) && gui_state == GUISTATE_IDLE)
+    /* 1300D: holding shoot memory while movie LiveView is idle brings up
+     * Canon's BUSY screen (even with 32 MB left free), so the buffers are
+     * only allocated when recording starts (see raw_video_rec_task) */
+    if (realloc && !cam_1300d_any && (RAW_IS_IDLE || RAW_IS_PREPARING) && gui_state == GUISTATE_IDLE)
     {
         gui_uilock(UILOCK_EVERYTHING);
         take_semaphore(settings_sem, 0);
@@ -2150,6 +2161,7 @@ void hack_liveview(int unhack)
             cam_100d ? 0xFF542580 :
             cam_500d ? 0xFF2ABEF8 :
             cam_1100d ? 0xFF373384 :
+            cam_1300d ? 0xFE48A4D0 :    /* 1.1.0, DlgLiveView.c */
             /* ... */
             0;
         uint32_t dialog_refresh_timer_orig_instr = 0xe3a00032; /* mov r0, #50 */
@@ -3351,10 +3363,21 @@ void raw_video_rec_task()
     }
 
     take_semaphore(settings_sem, 0);
+    if (cam_1300d_any && !shoot_mem_suite)
+    {
+        /* 1300D: buffers are not kept while idle (BUSY screen) - allocate now */
+        realloc_buffers();
+    }
     update_resolution_params();
     setup_buffers();
     setup_bit_depth();
     give_semaphore(settings_sem);
+
+    if (!total_slot_count)
+    {
+        NotifyBox(5000, "No memory for recording");
+        goto cleanup;
+    }
 
     /* create output file */
     raw_movie_filename = get_next_raw_movie_file_name();
@@ -4358,6 +4381,8 @@ static unsigned int raw_rec_init()
     cam_100d  = is_camera("100D", "1.0.1");
     cam_500d  = is_camera("500D", "1.1.1");
     cam_1100d = is_camera("1100D", "1.0.5");
+    cam_1300d = is_camera("1300D", "1.1.0");
+    cam_1300d_any = is_camera("1300D", "*");
 
     cam_5d3_113 = is_camera("5D3",  "1.1.3");
     cam_5d3_123 = is_camera("5D3",  "1.2.3");

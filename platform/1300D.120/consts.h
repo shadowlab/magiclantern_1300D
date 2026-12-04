@@ -13,7 +13,7 @@
 #define HIJACK_CACHE_HACK
 
 #define HIJACK_CACHE_HACK_BSS_END_ADDR   0xFE0C1B74
-#define HIJACK_CACHE_HACK_BSS_END_INSTR  0xE3A01732 // should be the correct INSTRUCTION MOV R1, 0xc80000
+#define HIJACK_CACHE_HACK_BSS_END_INSTR  0xE3A018C7 // MOV R1, #0xC70000 (AllocMem end = RESTARTSTART); fallback only
 #define HIJACK_CACHE_HACK_INITTASK_ADDR  0xFE0C3B20
 
 #define HIJACK_INSTR_BL_CSTART  0xFE0C0638
@@ -58,7 +58,9 @@
 #define MOV_OPT_STEP 5
 #define MOV_GOP_OPT_STEP 5
 
- #define AUDIO_MONITORING_HEADPHONES_CONNECTED (!((*(int*)0xc0220070) & 1))
+// No headphone jack on 1300D. The 600D GPIO (0xc0220070 bit 0) toggles here
+// in LiveView around AF, causing bogus "Headphones connected" messages.
+#define AUDIO_MONITORING_HEADPHONES_CONNECTED 0
 //#define HOTPLUG_VIDEO_OUT_PROP_DELIVER_ADDR 0x1a8c // this prop_deliver performs the action for Video Connect and Video Disconnect  // not present on 1300D (see FE0C69C8: taskHotPlug)
 //#define HOTPLUG_VIDEO_OUT_STATUS_ADDR 0x1ac4 // passed as 2nd arg to prop_deliver; 1 = display connected, 0 = not, other values disable this event (trick)  // not present on 1300D (see FE0C69C8: taskHotPlug)
 
@@ -268,6 +270,10 @@
 #define MALLOC_FREE_MEMORY (MEM(MALLOC_STRUCT + 8) - MEM(MALLOC_STRUCT + 0x1C)) // "Total Size" - "Allocated Size"
 #define SRM_BUFFER_SIZE 0x1f68000 //0x14E8000   /* print it from srm_malloc_cbr */
 
+/* RscMgr answers SRM requests slowly in LiveView (100 ms timed out
+ * while the shutter was half-pressed, leaving Canon's BUSY screen up) */
+#define SRM_ALLOC_TIMEOUT 1000
+
 // for bulb ramping calibration: delay between two exposure readings (increase it if brightness updates slowly)
 // if not defined, default is 500
 #define BRAMP_CALIBRATION_DELAY 1000
@@ -284,3 +290,6 @@
 
 #define DEFAULT_RAW_BUFFER MEM(MEM(0x37930 + 0x30))     /*0xfe1a3d6c how much do we have allocated? */
 #define DEFAULT_RAW_BUFFER_SIZE 8*1024*1024     /* is this really overwritten by other code? needs some investigation */
+
+/* arrow/SET shortcuts in LiveView are toggled with DISP, as on 600D */
+#define ARROW_MODE_TOGGLE_KEY "DISP"

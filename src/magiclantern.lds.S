@@ -164,3 +164,11 @@ SECTIONS
     /* DWARF Extension.  */
     .debug_macro    0 : { *(.debug_macro) }
 }
+
+/* Optional per-camera guard: ML code + BSS must end below the reserved
+ * memory limit, or the camera will crash at boot (nothing checks this
+ * at runtime). Define ML_RESERVED_END in the platform Makefile via
+ * CFLAGS_PLATFORM to enable it. */
+#ifdef ML_RESERVED_END
+ASSERT(_bss_end <= ML_RESERVED_END, "ML code + BSS overflow the reserved memory (_bss_end > ML_RESERVED_END). Lower RESTARTSTART or disable features.")
+#endif
