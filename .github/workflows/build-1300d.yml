@@ -1,4 +1,5 @@
-# Builds the 1300D zips on every push and pull request.
+# Builds the 1300D zip (Canon firmware 1.1.0) on every push and pull request.
+# 1.2.0 (platform/1300D.120) is not built: it has not been tested on a camera.
 # Pushes to the default branch (1300D_1.1.0) publish a release tagged
 # 1300D-build-<run number>; tags named 1300D-v* publish a versioned release.
 # Every release carries the 1.1.0 zip under a fixed name, so
@@ -40,9 +41,6 @@ jobs:
       - name: Build 1300D.110 (firmware 1.1.0)
         run: make -C platform/1300D.110 -j"$(nproc)" > build-110.log 2>&1 || { tail -n 80 build-110.log; exit 1; }
 
-      - name: Build 1300D.120 (firmware 1.2.0, build check only)
-        run: make -C platform/1300D.120 -j"$(nproc)" > build-120.log 2>&1 || { tail -n 80 build-120.log; exit 1; }
-
       - name: Package
         id: pkg
         run: |
@@ -50,7 +48,6 @@ jobs:
           mkdir -p dist
           cp platform/1300D.110/build/magiclantern.zip dist/magiclantern-1300D.110.zip
           cp platform/1300D.110/build/magiclantern.zip "dist/magiclantern-1300D.110-$short.zip"
-          cp platform/1300D.120/build/magiclantern.zip "dist/magiclantern-1300D.120-$short-untested.zip"
           echo "short=$short" >> "$GITHUB_OUTPUT"
           size() { stat -c %s "$1"; }
           {
@@ -60,7 +57,6 @@ jobs:
             echo "|---|---|"
             echo "| 1.1.0 autoexec.bin | $(size platform/1300D.110/build/autoexec.bin) |"
             echo "| 1.1.0 magiclantern.zip | $(size platform/1300D.110/build/magiclantern.zip) |"
-            echo "| 1.2.0 magiclantern.zip (untested) | $(size platform/1300D.120/build/magiclantern.zip) |"
             echo ""
             echo "Warnings (1.1.0): $(grep -c 'warning:' build-110.log || true)"
             echo ""
@@ -113,11 +109,9 @@ jobs:
           - **magiclantern-1300D.110.zip**: Canon firmware 1.1.0. The same file is always at
             https://github.com/$REPO/releases/latest/download/magiclantern-1300D.110.zip
           - **magiclantern-1300D.110-$short.zip**: the same build, named by commit.
-          - **magiclantern-1300D.120-$short-untested.zip**: firmware 1.2.0. Built only; it has never run on a camera.
 
           Unzip onto a card that has the ML bootflag set. Use at your own risk.
           EOF
           gh release create "$tag" --repo "$REPO" --target "$SHA" --title "$title" --notes-file notes.md --latest \
             dist/magiclantern-1300D.110.zip \
-            "dist/magiclantern-1300D.110-$short.zip" \
-            "dist/magiclantern-1300D.120-$short-untested.zip"
+            "dist/magiclantern-1300D.110-$short.zip"
