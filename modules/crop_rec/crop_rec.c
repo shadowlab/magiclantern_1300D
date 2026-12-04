@@ -181,6 +181,8 @@ static int32_t  delta_head3 = 0;
 static int32_t  delta_head4 = 0;
 static uint32_t cmos1_lo = 0, cmos1_hi = 0;
 static uint32_t cmos2 = 0;
+static int32_t t_cmos_reg = -1;    /* 1300D bring-up: CMOS register to override in 3x3 720p, -1 = off */
+static uint32_t t_cmos_val = 0;
 
 /* helper to allow indexing various properties of Canon's video modes */
 static inline int get_video_mode_index()
@@ -324,6 +326,8 @@ static int cmos_vidmode_ok = 0;
 static uint16_t reglog_cmos[32];
 static volatile int reglog_cmos_n = 0;
 static volatile int reglog_dirty = 0;
+static volatile int reglog_cmos6_new = -1;      /* last CMOS override we wrote, (reg << 12) | value */
+static volatile int reglog_800c_new = -1;       /* last ADTG 0x800C value we wrote */
 
 static const uint16_t reglog_adtg_regs[] = {
     0x8000, 0x800C, 0x805E, 0x8060, 0x8172, 0x8173, 0x8178, 0x8179,
@@ -387,6 +391,8 @@ static void reglog_print()
     printf("[crop] 6804=%x 6014=%x 6008=%x raw=%dx%d\n",
         (int) shamem_read(0xC0F06804), (int) shamem_read(0xC0F06014), (int) shamem_read(0xC0F06008),
         raw_info.width, raw_info.height);
+    /* what we sent instead of Canon's values (the lists below are Canon's) */
+    printf("[crop] ours: CMOS=%x 800c=%x\n", reglog_cmos6_new, reglog_800c_new);
 
     char line[160];
     int len = snprintf(line, sizeof(line), "[crop] CMOS:");
@@ -463,7 +469,7 @@ static int FAST check_cmos_vidmode(uint16_t* data_buf)
             }
         }
         
-        if (is_basic && !is_6D)
+        if (is_basic && !is_6D && !is_1300D)
         {
             if (reg == 7)
             {
@@ -529,7 +535,23 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     }
 
     int cmos_new[10] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
-    
+
+    if (is_1300D)
+    {
+        /* 1300D: the register for the vertical window isn't known yet.
+         * Writing the 700D window value, PACK12(6,29), to CMOS[6] (0x800 in
+         * 720p, like 700D CMOS[7]) gave a black image, so that's not it.
+         * For finding it on the camera, the advanced menu entries
+         * "1300D CMOS reg/value" override one CMOS register in 3x3 720p. */
+        reglog_cmos6_new = -1;
+        if (crop_preset == CROP_PRESET_3x3_1X && is_720p() &&
+            t_cmos_reg >= 0 && t_cmos_reg <= 7)
+        {
+            cmos_new[t_cmos_reg] = t_cmos_val & 0xFFF;
+            reglog_cmos6_new = (t_cmos_reg << 12) | (t_cmos_val & 0xFFF);
+        }
+    }
+
     if (is_5D3)
     {
         switch (crop_preset)
@@ -646,14 +668,13 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         switch (crop_preset)
         {
             case CROP_PRESET_3x3_1X:
-                /* 1300D: only touch 720p; register 7 in its other modes is not known yet */
-                if (is_1300D && !is_720p())
+                /* 1300D: vertical window register not known yet, see above */
+                if (is_1300D)
                 {
                     break;
                 }
 
                 /* start/stop scanning line, very large increments */
-                /* 1300D: 700D value, to be checked on the camera */
                 cmos_new[7] = (is_6D) ? PACK12(37,10) : PACK12(6,29);
                 break;            
             default:
@@ -895,8 +916,39 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         adtg_new[1] = (struct adtg_new) {6, 0x805E, shutter_blanking};
     }
 
+    if (is_1300D)
+    {
+        /* 1300D: 3x3 in 720p by changing the vertical line skipping,
+         * ADTG[0x800C], from 4 (every 5th line, as Canon sets in 720p)
+         * to 2 (every 3rd line, as in the 30 fps modes); only when Canon
+         * writes 4, so no other mode is touched.
+         * The vertical window register isn't known (see cmos_hook), so the
+         * full height is read: about 1200 lines, more than the 880 of a
+         * 720p60 frame; lower the frame rate with FPS override to fit. */
+        if (crop_preset == CROP_PRESET_3x3_1X)
+        {
+            for (uint32_t * buf = data_buf; *buf != 0xFFFFFFFF; buf++)
+            {
+                if (((*buf) >> 16) == 0x800C && ((*buf) & 0xFFFF) == 4)
+                {
+                    adtg_new[2] = (struct adtg_new) {6, 0x800C, 2};
+                    reglog_800c_new = 2;
+                }
+            }
+
+            /* PowerSaveTiming ON/OFF (NRZI-encoded line numbers).
+             * Canon 720p: 0x3BB/0x2A6 = lines 722/827 (timer B 880);
+             * 1080p: 0x67D/0x684 = lines 1110/1272 (timer B 1313).
+             * Reading every 3rd line needs about 1200 lines, so Canon's
+             * 720p values switch the sensor off mid-frame (black lower part).
+             * 0 = never switch off (see the generic comment below: works,
+             * the sensor runs a bit warmer). adtg_hook only gets here in 720p. */
+            adtg_new[4] = (struct adtg_new) {6, 0x8172, 0};
+            adtg_new[7] = (struct adtg_new) {6, 0x8173, 0};
+        }
+    }
     /* hopefully generic; to be tested later */
-    if (1)
+    else if (1)
     {
         switch (crop_preset)
         {
@@ -1705,6 +1757,24 @@ static struct menu_entry crop_rec_menu[] =
                 .unit   = UNIT_HEX,
                 .help   = "Horizontal position / binning.",
                 .help2  = "Use for horizontal centering.",
+                .advanced = 1,
+            },
+            {
+                .name   = "1300D CMOS reg",
+                .priv   = &t_cmos_reg,
+                .min    = -1,
+                .max    = 7,
+                .unit   = UNIT_DEC,
+                .help   = "1300D bring-up: CMOS register to override in 3x3 720p (-1 = off).",
+                .help2  = "Canon's values are in Debug -> Save console log.",
+                .advanced = 1,
+            },
+            {
+                .name   = "1300D CMOS value",
+                .priv   = &t_cmos_val,
+                .max    = 0xFFF,
+                .unit   = UNIT_HEX,
+                .help   = "1300D bring-up: value written to the CMOS register above.",
                 .advanced = 1,
             },
             MENU_ADVANCED_TOGGLE,
