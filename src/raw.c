@@ -2225,7 +2225,7 @@ int raw_lv_settings_still_valid()
 #define QG ((int)(q->g_lo | (q->g_hi << 2)))
 #define QH ((int)(q->h))
 
-static void FAST raw_preview_color_work(void* raw_buffer, void* lv_buffer, int y1, int y2)
+static void FAST raw_preview_color_work(void* raw_buffer, void* lv_buffer, int y1, int y2, int y_step)
 {
     dbg_printf("Raw color preview...\n");
 
@@ -2279,9 +2279,16 @@ static void FAST raw_preview_color_work(void* raw_buffer, void* lv_buffer, int y
     for (int x = x1; x < x2; x++)
         lv2rx[x] = LV2RAW_X(x) & ~1;
 
-    /* full-res vertically */
+    /* full-res vertically, or every y_step-th line, copied to the lines below it */
     for (int y = y1; y < y2; y++)
     {
+        if (y_step > 1 && (y - y1) % y_step)
+        {
+            int ys = y - (y - y1) % y_step;
+            memcpy(&lv32[LV(0,y)/4], &lv32[LV(0,ys)/4], vram_lv.pitch);
+            continue;
+        }
+
         int yr = LV2RAW_Y(y) & ~1;
 
         if (yr <= preview_rect_y || yr >= preview_rect_y + preview_rect_h)
@@ -2456,9 +2463,13 @@ void FAST raw_preview_fast_ex(void* raw_buffer, void* lv_buffer, int y1, int y2,
             raw_preview_fast_work(raw_buffer, lv_buffer, y1, y2);
             break;
 
+        case RAW_PREVIEW_COLOR_HALFLINES:
+            raw_preview_color_work(raw_buffer, lv_buffer, y1, y2, 2);
+            break;
+
         case RAW_PREVIEW_COLOR_HALFRES:
         default:
-            raw_preview_color_work(raw_buffer, lv_buffer, y1, y2);
+            raw_preview_color_work(raw_buffer, lv_buffer, y1, y2, 1);
             break;
     }
 }

@@ -81,7 +81,7 @@ static volatile uint32_t mlv_play_render_abort = 0;
 static volatile uint32_t mlv_play_rendering = 0;
 static volatile uint32_t mlv_play_stopfile = 0;
 
-static CONFIG_INT("play.quality", mlv_play_quality, 0); /* range: 0-1, RAW_PREVIEW_* in raw.h  */
+static CONFIG_INT("play.quality", mlv_play_quality, RAW_PREVIEW_COLOR_HALFLINES); /* range: 0-2, RAW_PREVIEW_* in raw.h  */
 static CONFIG_INT("play.exact_fps", mlv_play_exact_fps, 0);
 
 static int mlv_play_zoom = 0;
@@ -479,12 +479,18 @@ static void mlv_play_osd_quality(char *msg, uint32_t msg_len, uint32_t selected)
 {
     if(selected)
     {
-        mlv_play_quality = MOD(mlv_play_quality + 1, 2);
+        /* color -> half (every second line, color) -> fast (gray) */
+        mlv_play_quality =
+            (mlv_play_quality == RAW_PREVIEW_COLOR_HALFRES)   ? RAW_PREVIEW_COLOR_HALFLINES :
+            (mlv_play_quality == RAW_PREVIEW_COLOR_HALFLINES) ? RAW_PREVIEW_GRAY_ULTRA_FAST :
+                                                                RAW_PREVIEW_COLOR_HALFRES;
     }
     
     if(msg)
     {
-        snprintf(msg, msg_len, mlv_play_quality?"fast":"color");
+        snprintf(msg, msg_len, "%s",
+            (mlv_play_quality == RAW_PREVIEW_COLOR_HALFLINES) ? "half" :
+            (mlv_play_quality == RAW_PREVIEW_GRAY_ULTRA_FAST) ? "fast" : "color");
     }
 }
 
@@ -1484,6 +1490,37 @@ static void mlv_play_repack_14bit(const uint16_t *src, uint16_t *dst, uint32_t p
     }
 }
 
+/* Repack only the raw rows the preview will read. With "half" quality the
+ * preview draws every second LV line and copies it to the next one, so about
+ * half the rows are never looked at. Needs rows that start on a 16-bit
+ * boundary in both layouts; otherwise the whole frame is repacked. */
+static void mlv_play_repack_rows(const uint16_t *src, uint16_t *dst, uint32_t xRes, uint32_t yRes, uint32_t bpp, int y_step)
+{
+    if ((xRes * bpp) % 16 || (xRes * 14) % 16)
+    {
+        mlv_play_repack_14bit(src, dst, xRes * yRes, bpp);
+        return;
+    }
+
+    uint32_t src_words = xRes * bpp / 16;
+    uint32_t dst_words = xRes * 14 / 16;
+    int y1 = BM2LV_Y(os.y0);
+    int y2 = BM2LV_Y(os.y_max);
+    int last = -1;
+
+    for (int y = y1; y < y2; y += y_step)
+    {
+        /* the color preview reads a Bayer row pair: yr (even) and yr+1 */
+        int yr = LV2RAW_Y(y) & ~1;
+        if (yr == last || yr < 0 || yr + 1 >= (int) yRes)
+        {
+            continue;
+        }
+        last = yr;
+        mlv_play_repack_14bit(src + yr * src_words, dst + yr * dst_words, xRes * 2, bpp);
+    }
+}
+
 static void mlv_play_free_conv_buf()
 {
     if (mlv_play_conv_buf)
@@ -1501,6 +1538,8 @@ static void mlv_play_render_frame(frame_buf_t *buffer)
     raw_info.black_level = buffer->blackLevel;
     raw_info.white_level = buffer->whiteLevel;
 
+    int repack = 0;
+
     if (!raw_twk_available() && (buffer->bitDepth == 10 || buffer->bitDepth == 12))
     {
         uint32_t pixels = buffer->xRes * buffer->yRes;
@@ -1516,11 +1555,11 @@ static void mlv_play_render_frame(frame_buf_t *buffer)
         if (mlv_play_conv_buf)
         {
             void *aligned = (void *) (((uint32_t)mlv_play_conv_buf + 0x1000) & ~0xFFF);
-            mlv_play_repack_14bit(buffer->frameBufferAligned, aligned, pixels, buffer->bitDepth);
             raw_info.buffer = aligned;
             raw_info.black_level = buffer->blackLevel << (14 - buffer->bitDepth);
             raw_info.white_level = buffer->whiteLevel << (14 - buffer->bitDepth);
             raw_info.bits_per_pixel = 14;
+            repack = 1;
         }
     }
 
@@ -1528,10 +1567,25 @@ static void mlv_play_render_frame(frame_buf_t *buffer)
 
     /* fixme: read aspect ratio from metadata */
     raw_force_aspect_ratio(1, 1);
+
+    /* after the geometry is set, so the rows the preview reads are known */
+    if (repack)
+    {
+        if (mlv_play_quality == RAW_PREVIEW_COLOR_HALFLINES)
+        {
+            mlv_play_repack_rows(buffer->frameBufferAligned, raw_info.buffer, buffer->xRes, buffer->yRes, buffer->bitDepth, 2);
+        }
+        else
+        {
+            mlv_play_repack_14bit(buffer->frameBufferAligned, raw_info.buffer, buffer->xRes * buffer->yRes, buffer->bitDepth);
+        }
+    }
     
     if(raw_twk_available())
     {
-        raw_twk_render_ex(buffer->frameBufferAligned, buffer->xRes, buffer->yRes, buffer->bitDepth, mlv_play_quality, buffer->blackLevel);
+        /* raw_twk only knows color (0) and fast (1) */
+        int twk_quality = (mlv_play_quality == RAW_PREVIEW_COLOR_HALFLINES) ? RAW_PREVIEW_COLOR_HALFRES : mlv_play_quality;
+        raw_twk_render_ex(buffer->frameBufferAligned, buffer->xRes, buffer->yRes, buffer->bitDepth, twk_quality, buffer->blackLevel);
     }
     else
     {
