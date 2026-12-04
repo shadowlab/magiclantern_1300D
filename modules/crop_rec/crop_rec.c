@@ -330,6 +330,8 @@ static volatile int reglog_cmos_n = 0;
 static volatile int reglog_dirty = 0;
 static volatile int reglog_cmos6_new = -1;      /* last CMOS override we wrote, (reg << 12) | value */
 static volatile int reglog_800c_new = -1;       /* last ADTG 0x800C value we wrote */
+static int t6_timer_b_written = 0;      /* last timer B we wrote (register value), for the log */
+static int t6_raw_bottom_written = 0;   /* last 0xC0F06088 we wrote, for the log */
 
 static const uint16_t reglog_adtg_regs[] = {
     0x8000, 0x800C, 0x805E, 0x8060, 0x8172, 0x8173, 0x8178, 0x8179,
@@ -1912,8 +1914,6 @@ static void set_zoom(int zoom)
 #define T6_3X3_FPS       40
 #define T6_TG_FREQ       28800000
 
-static int t6_timer_b_written = 0;      /* last timer B we wrote (register value), for the log */
-static int t6_raw_bottom_written = 0;   /* last 0xC0F06088 we wrote, for the log */
 
 static void crop_rec_1300D_timers()
 {
