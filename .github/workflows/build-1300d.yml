@@ -20,6 +20,13 @@ on:
 permissions:
   contents: read
 
+env:
+  GCC_VER: '15:13.2.rel1-2'
+  BINUTILS_VER: '2.42-1ubuntu1+23'
+  NEWLIB_VER: '4.4.0.20231231-2'
+  DOCUTILS_VER: '0.20.1'
+  TOOLCHAIN_KEY: ml-toolchain-ubuntu24.04-gcc15:13.2.rel1-2-binutils2.42-1ubuntu1+23-newlib4.4.0.20231231-2-docutils0.20.1-v1
+
 concurrency:
   group: build-1300d-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -34,14 +41,53 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install toolchain
+      # The toolchain is Ubuntu 24.04's own packages (the versions the camera
+      # builds were tested with), unpacked into a folder that actions/cache
+      # keeps between runs, so most runs skip apt entirely:
+      # - gcc + binutils, without the Thumb multilib (ML builds ARM code only);
+      # - newlib headers only (ML links its own C libraries from src/libs);
+      # - docutils 0.20.1 (same version as Ubuntu's) for the module help text.
+      # Change TOOLCHAIN_KEY when changing any version below.
+      - name: Restore toolchain cache
+        id: tc-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/ml-toolchain
+          key: ${{ env.TOOLCHAIN_KEY }}
+
+      - name: Fetch toolchain (cache miss only)
+        if: steps.tc-cache.outputs.cache-hit != 'true'
         run: |
+          set -eu
+          tc=$HOME/ml-toolchain
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-arm-none-eabi python3-docutils zip
-          arm-none-eabi-gcc --version | head -1
+          mkdir -p /tmp/debs && cd /tmp/debs
+          apt-get download -q \
+            "gcc-arm-none-eabi=$GCC_VER" \
+            "binutils-arm-none-eabi=$BINUTILS_VER" \
+            "libnewlib-dev=$NEWLIB_VER"
+          mkdir -p "$tc" /tmp/newlib
+          dpkg -x gcc-arm-none-eabi_*.deb "$tc"
+          dpkg -x binutils-arm-none-eabi_*.deb "$tc"
+          dpkg -x libnewlib-dev_*.deb /tmp/newlib
+          rm -rf "$tc/usr/lib/gcc/arm-none-eabi/"*/thumb "$tc/usr/share"
+          mkdir -p "$tc/usr/lib/arm-none-eabi"
+          cp -a /tmp/newlib/usr/include/newlib "$tc/usr/lib/arm-none-eabi/include"
+          python3 -m pip install -q --break-system-packages --target "$tc/py" "docutils==$DOCUTILS_VER"
+          du -sh "$tc"
+
+      - name: Use toolchain
+        run: |
+          tc=$HOME/ml-toolchain
+          echo "$tc/usr/bin" >> "$GITHUB_PATH"
+          echo "$tc/py/bin" >> "$GITHUB_PATH"
+          echo "PYTHONPATH=$tc/py" >> "$GITHUB_ENV"
+          echo "ARM_BINPATH=$tc/usr/bin" >> "$GITHUB_ENV"
+          "$tc/usr/bin/arm-none-eabi-gcc" --version | head -1
+          command -v zip >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zip; }
 
       - name: Build 1300D.110 (firmware 1.1.0)
-        run: make -C platform/1300D.110 -j"$(nproc)" > build-110.log 2>&1 || { tail -n 80 build-110.log; exit 1; }
+        run: make -C platform/1300D.110 -j"$(nproc)" ARM_BINPATH="$ARM_BINPATH" > build-110.log 2>&1 || { tail -n 80 build-110.log; exit 1; }
 
       - name: Package
         id: pkg
