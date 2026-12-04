@@ -324,6 +324,8 @@ static int cmos_vidmode_ok = 0;
 static uint16_t reglog_cmos[32];
 static volatile int reglog_cmos_n = 0;
 static volatile int reglog_dirty = 0;
+static volatile int reglog_cmos6_new = -1;      /* last CMOS[6] value we wrote */
+static volatile int reglog_800c_new = -1;       /* last ADTG 0x800C value we wrote */
 
 static const uint16_t reglog_adtg_regs[] = {
     0x8000, 0x800C, 0x805E, 0x8060, 0x8172, 0x8173, 0x8178, 0x8179,
@@ -387,6 +389,8 @@ static void reglog_print()
     printf("[crop] 6804=%x 6014=%x 6008=%x raw=%dx%d\n",
         (int) shamem_read(0xC0F06804), (int) shamem_read(0xC0F06014), (int) shamem_read(0xC0F06008),
         raw_info.width, raw_info.height);
+    /* what we sent instead of Canon's values (the lists below are Canon's) */
+    printf("[crop] ours: CMOS[6]=%x 800c=%x\n", reglog_cmos6_new, reglog_800c_new);
 
     char line[160];
     int len = snprintf(line, sizeof(line), "[crop] CMOS:");
@@ -528,15 +532,38 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         return;
     }
 
+    int cmos_new[10] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+
     if (is_1300D)
     {
-        /* 1300D: CMOS register layout differs from the 700D (register 7 is
-         * 0x401 / 0x001, not 0x800), and the register for the vertical window
-         * isn't known yet, so leave CMOS alone; see adtg_hook */
-        return;
-    }
+        /* 1300D: the CMOS registers are shifted by one compared to the 700D.
+         * CMOS[6] is 0x800 in 720p (the value 700D has in CMOS[7]):
+         * start/stop scanning line, very large increments.
+         * With every 3rd line read instead of every 5th (ADTG 0x800C, see
+         * adtg_hook), the full window doesn't fit in the frame (image wraps,
+         * bottom goes black), so narrow it like on 700D.
+         * Tunable from the menu: CMOS[1] lo/hi act on CMOS[6] here. */
+        reglog_cmos6_new = -1;
+        if (crop_preset == CROP_PRESET_3x3_1X && is_720p())
+        {
+            int window_ok = 0;
+            for (uint16_t * buf = data_buf; *buf != 0xFFFF; buf++)
+            {
+                if (((*buf) >> 12) == 6 && ((*buf) & 0xFFF) == 0x800)
+                {
+                    window_ok = 1;
+                }
+            }
 
-    int cmos_new[10] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+            if (window_ok)
+            {
+                cmos_new[6] = (cmos1_lo || cmos1_hi)
+                    ? PACK12(cmos1_lo, cmos1_hi)
+                    : PACK12(6,29);
+                reglog_cmos6_new = cmos_new[6];
+            }
+        }
+    }
     
     if (is_5D3)
     {
@@ -654,14 +681,13 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         switch (crop_preset)
         {
             case CROP_PRESET_3x3_1X:
-                /* 1300D: only touch 720p; register 7 in its other modes is not known yet */
-                if (is_1300D && !is_720p())
+                /* 1300D: handled above (CMOS[6]) */
+                if (is_1300D)
                 {
                     break;
                 }
 
                 /* start/stop scanning line, very large increments */
-                /* 1300D: 700D value, to be checked on the camera */
                 cmos_new[7] = (is_6D) ? PACK12(37,10) : PACK12(6,29);
                 break;            
             default:
@@ -669,8 +695,8 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         }
     }
 
-    /* menu overrides */
-    if (cmos1_lo || cmos1_hi)
+    /* menu overrides (1300D: applied to CMOS[6] above) */
+    if ((cmos1_lo || cmos1_hi) && !is_1300D)
     {
         cmos_new[1] = PACK12(cmos1_lo,cmos1_hi);
     }
@@ -905,9 +931,10 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 
     if (is_1300D)
     {
-        /* 1300D, first test: 3x3 in 720p by changing only the vertical
-         * line skipping, ADTG[0x800C], from 4 (every 5th line, as Canon sets
-         * in 720p) to 2 (every 3rd line, as in the 30 fps modes).
+        /* 1300D: 3x3 in 720p by changing the vertical line skipping,
+         * ADTG[0x800C], from 4 (every 5th line, as Canon sets in 720p)
+         * to 2 (every 3rd line, as in the 30 fps modes); the vertical window
+         * is narrowed in cmos_hook (CMOS[6]).
          * Only when Canon writes 4, so no other mode is touched.
          * No PowerSave/ReadOut timing changes: they are computed from
          * 0xC0F06804, which reads as 0 on this camera. */
@@ -918,6 +945,7 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                 if (((*buf) >> 16) == 0x800C && ((*buf) & 0xFFFF) == 4)
                 {
                     adtg_new[2] = (struct adtg_new) {6, 0x800C, 2};
+                    reglog_800c_new = 2;
                 }
             }
         }
@@ -1713,7 +1741,7 @@ static struct menu_entry crop_rec_menu[] =
                 .priv   = &cmos1_lo,
                 .max    = 63,
                 .unit   = UNIT_DEC,
-                .help   = "Start scanline (very rough). Use for vertical positioning.",
+                .help   = "Start scanline (very rough). Use for vertical positioning. 1300D: CMOS[6].",
                 .advanced = 1,
             },
             {
