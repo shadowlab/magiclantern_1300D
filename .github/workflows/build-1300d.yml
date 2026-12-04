@@ -27,6 +27,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    outputs:
+      short: ${{ steps.pkg.outputs.short }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -93,8 +95,10 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           MSG: ${{ github.event.head_commit.message }}
+          # same short hash the build job used in the zip name (git picks the length)
+          SHORT: ${{ needs.build.outputs.short }}
         run: |
-          short=${SHA:0:7}
+          short=$SHORT
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             tag=${GITHUB_REF#refs/tags/}
             title="1300D $tag"
