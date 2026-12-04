@@ -920,11 +920,11 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     {
         /* 1300D: 3x3 in 720p by changing the vertical line skipping,
          * ADTG[0x800C], from 4 (every 5th line, as Canon sets in 720p)
-         * to 2 (every 3rd line, as in the 30 fps modes); the vertical window
-         * is narrowed in cmos_hook (CMOS[6]).
-         * Only when Canon writes 4, so no other mode is touched.
-         * No PowerSave/ReadOut timing changes: they are computed from
-         * 0xC0F06804, which reads as 0 on this camera. */
+         * to 2 (every 3rd line, as in the 30 fps modes); only when Canon
+         * writes 4, so no other mode is touched.
+         * The vertical window register isn't known (see cmos_hook), so the
+         * full height is read: about 1200 lines, more than the 880 of a
+         * 720p60 frame; lower the frame rate with FPS override to fit. */
         if (crop_preset == CROP_PRESET_3x3_1X)
         {
             for (uint32_t * buf = data_buf; *buf != 0xFFFFFFFF; buf++)
@@ -935,6 +935,16 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                     reglog_800c_new = 2;
                 }
             }
+
+            /* PowerSaveTiming ON/OFF (NRZI-encoded line numbers).
+             * Canon 720p: 0x3BB/0x2A6 = lines 722/827 (timer B 880);
+             * 1080p: 0x67D/0x684 = lines 1110/1272 (timer B 1313).
+             * Reading every 3rd line needs about 1200 lines, so Canon's
+             * 720p values switch the sensor off mid-frame (black lower part).
+             * 0 = never switch off (see the generic comment below: works,
+             * the sensor runs a bit warmer). adtg_hook only gets here in 720p. */
+            adtg_new[4] = (struct adtg_new) {6, 0x8172, 0};
+            adtg_new[7] = (struct adtg_new) {6, 0x8173, 0};
         }
     }
     /* hopefully generic; to be tested later */
