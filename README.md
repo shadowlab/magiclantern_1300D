@@ -10,6 +10,24 @@ Canon's own software. Remove the card, and the camera behaves exactly as before.
 
 > **Use at your own risk.** This is a development port, tested on a single camera.
 
+What this port brings
+---------------------
+
+- **Magic Lantern on the 1300D:** the ML menu, overlays (zebras, histograms),
+  focus tools, intervalometer, bracketing and more.
+- **Silent pictures:** DNG photos taken from LiveView, with no
+  shutter movement.
+- **RAW video:** 10-bit RAW recording with `mlv_lite`, continuous at 960×408,
+  and in-camera playback with `mlv_play`.
+- **3x3 720p (experimental):** a `crop_rec` mode with square RAW pixels at
+  40 fps, set up automatically.
+- **Automatic builds:** every merged change is built and published as a
+  ready-to-install zip.
+
+Everything listed under [Confirmed working](#confirmed-working) has been tried
+on a real 1300D. For the technical details behind each feature, see the
+[pull request history](#pull-request-history).
+
 Download
 --------
 
@@ -94,18 +112,23 @@ Everything below has been checked on a 1300D running firmware 1.1.0.
 Experimental
 ------------
 
-- **`crop_rec` (3x3 720p):** in the 720p 50/60 fps modes, this reads every
-  3rd sensor line instead of every 5th, so RAW pixels are square.
-  - The full sensor height doesn't fit in a 60 fps frame, so this mode runs
-    at **40 fps**. The frame rate is set automatically.
+- **`crop_rec` (3x3 720p):** in the 720p 50/60 fps modes, the camera normally
+  reads only every 5th sensor line, which makes RAW pixels squashed. This mode
+  reads every 3rd line instead, so RAW pixels are square.
+  - It runs at **40 fps**, because the taller frame doesn't fit at 60 fps. The
+    frame rate is set for you.
   - Tested on the camera: LiveView, H.264 and RAW (960×408 10-bit, mlv_lite)
-    record cleanly at 40 fps.
-  - By default, RAW covers the upper part of the frame (up to 1728×692).
-    In the crop_rec submenu, turn on the advanced entries and set
-    **1300D RAW height** to 1150 to get the full frame. It was tested on the
-    camera at 800, 900, 1000 and 1150 lines. Frames that tall need more
-    than the card can write, so continuous recording needs a smaller size,
-    such as 960 wide.
+    all record cleanly at 40 fps.
+  - By default, RAW covers the upper part of the frame (up to 1728×692). To
+    get the full frame, turn on the advanced entries in the crop_rec submenu
+    and set **1300D RAW height** to 1150. Heights of 800, 900, 1000 and 1150
+    lines were tested on the camera. The card can't keep up with frames that
+    tall at full width, so use a smaller width, such as 960, for continuous
+    recording.
+  - Details: [#4](https://github.com/shadowlab/magiclantern_1300D/pull/4),
+    [#5](https://github.com/shadowlab/magiclantern_1300D/pull/5),
+    [#6](https://github.com/shadowlab/magiclantern_1300D/pull/6),
+    [#7](https://github.com/shadowlab/magiclantern_1300D/pull/7).
 
 Not available or not yet tried
 ------------------------------
@@ -117,12 +140,25 @@ Not available or not yet tried
 - **`dual_iso`:** not yet ported.
 - **Firmware 1.2.0:** not yet supported.
 
-Technical details
------------------
+Pull request history
+--------------------
 
-The firmware addresses, memory changes and per-feature details are in the
-original port pull request:
-[shadowlab/magiclantern_1300D#1](https://github.com/shadowlab/magiclantern_1300D/pull/1).
+Each pull request describes what changed and how it was tested, including
+firmware addresses, register values and camera test results. The full list is
+on the [pull requests page](https://github.com/shadowlab/magiclantern_1300D/pulls?q=is%3Apr).
+
+| PR | What it brought |
+| --- | --- |
+| [#1](https://github.com/shadowlab/magiclantern_1300D/pull/1) | The original port: firmware 1.1.0 support, silent pictures, RAW video and the movie-mode boot fix |
+| [#2](https://github.com/shadowlab/magiclantern_1300D/pull/2) | Automatic builds and releases |
+| [#3](https://github.com/shadowlab/magiclantern_1300D/pull/3) | This README's list of confirmed features |
+| [#4](https://github.com/shadowlab/magiclantern_1300D/pull/4) | Lets ML hook Canon's code on the 1300D, which `crop_rec` needs, and faster builds |
+| [#5](https://github.com/shadowlab/magiclantern_1300D/pull/5) | First working 3x3 720p, with the sensor experiments behind it |
+| [#6](https://github.com/shadowlab/magiclantern_1300D/pull/6) | Automatic 40 fps in 3x3 720p and the RAW height option |
+| [#7](https://github.com/shadowlab/magiclantern_1300D/pull/7) | Removes the temporary tuning tools from `crop_rec` |
+
+Emulator
+--------
 
 `contrib/qemu-1300d/` has scripts to run this port in the
 [qemu-eos](https://github.com/reticulatedpines/qemu-eos) emulator. You need
