@@ -176,6 +176,7 @@ on the [pull requests page](https://github.com/shadowlab/magiclantern_1300D/pull
 | [#7](https://github.com/shadowlab/magiclantern_1300D/pull/7) | Removes the temporary tuning tools from `crop_rec` |
 | [#8](https://github.com/shadowlab/magiclantern_1300D/pull/8) | This README's summary and pull request history |
 | [#9](https://github.com/shadowlab/magiclantern_1300D/pull/9) | `dual_iso` for the 1300D, photos and RAW video |
+| [#10](https://github.com/shadowlab/magiclantern_1300D/pull/10) | SD card benchmark on first start; RAW video settings too fast for the card are greyed out; `bench`, `mlv_lite` and `mlv_play` enabled by default |
 
 Emulator
 --------
