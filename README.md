@@ -21,7 +21,7 @@ What this port brings
   and in-camera playback with `mlv_play`.
 - **SD card benchmark:** on first start, ML offers to measure your card and
   then greys out RAW video settings the card can't keep up with.
-- **3x3 720p (experimental):** a `crop_rec` mode with square RAW pixels at
+- **3x3 720p:** a `crop_rec` mode with square RAW pixels at
   40 fps, set up automatically.
 - **Automatic builds:** every merged change is built and published as a
   ready-to-install zip.
@@ -155,33 +155,33 @@ uses the result in the RAW video menu.
   **half** quality setting, the default, draws every second line and is
   noticeably faster.
 
+### 3x3 720p (`crop_rec` module)
+
+In the 720p 50/60 fps modes, the camera normally reads only every 5th sensor
+line, which makes RAW pixels squashed. This mode reads every 3rd line instead,
+so RAW pixels are square.
+
+- It runs at **40 fps**, because the taller frame doesn't fit at 60 fps. The
+  frame rate is set for you.
+- Tested on the camera: LiveView, H.264 and RAW (960×408 10-bit, mlv_lite)
+  all record cleanly at 40 fps.
+- By default, RAW covers the upper part of the frame (up to 1728×692). To
+  get the full frame, turn on the advanced entries in the crop_rec submenu
+  and set **1300D RAW height** to 1150. Heights of 800, 900, 1000 and 1150
+  lines were tested on the camera. The card can't keep up with frames that
+  tall at full width, so use a smaller width, such as 960, for continuous
+  recording. The SD card benchmark greys out sizes your card can't write.
+- Details: [#4](https://github.com/shadowlab/magiclantern_1300D/pull/4),
+  [#5](https://github.com/shadowlab/magiclantern_1300D/pull/5),
+  [#6](https://github.com/shadowlab/magiclantern_1300D/pull/6),
+  [#7](https://github.com/shadowlab/magiclantern_1300D/pull/7).
+
 ### Troubleshooting
 
 - **Debug → Save console log** writes the last part of ML's console output to
   `ML/CONSOLE.LOG`. Include this file when you report a problem.
 - **Debug → Dump ROM** still works if a ROM backup is needed. The automatic
   backup at startup is turned off on this camera.
-
-Experimental
-------------
-
-- **`crop_rec` (3x3 720p):** in the 720p 50/60 fps modes, the camera normally
-  reads only every 5th sensor line, which makes RAW pixels squashed. This mode
-  reads every 3rd line instead, so RAW pixels are square.
-  - It runs at **40 fps**, because the taller frame doesn't fit at 60 fps. The
-    frame rate is set for you.
-  - Tested on the camera: LiveView, H.264 and RAW (960×408 10-bit, mlv_lite)
-    all record cleanly at 40 fps.
-  - By default, RAW covers the upper part of the frame (up to 1728×692). To
-    get the full frame, turn on the advanced entries in the crop_rec submenu
-    and set **1300D RAW height** to 1150. Heights of 800, 900, 1000 and 1150
-    lines were tested on the camera. The card can't keep up with frames that
-    tall at full width, so use a smaller width, such as 960, for continuous
-    recording.
-  - Details: [#4](https://github.com/shadowlab/magiclantern_1300D/pull/4),
-    [#5](https://github.com/shadowlab/magiclantern_1300D/pull/5),
-    [#6](https://github.com/shadowlab/magiclantern_1300D/pull/6),
-    [#7](https://github.com/shadowlab/magiclantern_1300D/pull/7).
 
 Not available or not yet tried
 ------------------------------
