@@ -183,8 +183,6 @@ static uint32_t cmos1_lo = 0, cmos1_hi = 0;
 static uint32_t cmos2 = 0;
 static int t6_full_raw = 0;          /* 1300D: experimental taller raw area in 3x3 720p (not saved) */
 static const int t6_full_raw_lines[] = { 0, 800, 900, 1000, 1150 };
-static int32_t t_cmos_reg = -1;    /* 1300D bring-up: CMOS register to override in 3x3 720p, -1 = off */
-static uint32_t t_cmos_val = 0;
 
 /* helper to allow indexing various properties of Canon's video modes */
 static inline int get_video_mode_index()
@@ -322,116 +320,6 @@ static inline int FAST calc_yres_delta()
 
 static int cmos_vidmode_ok = 0;
 
-/* 1300D bring-up: log the CMOS/ADTG registers Canon writes in each video mode.
- * The hooks only copy values; crop_rec_polling_cbr prints them, so they end up
- * in Debug -> Save console log. To be removed once the presets are tuned. */
-static uint16_t reglog_cmos[32];
-static volatile int reglog_cmos_n = 0;
-static volatile int reglog_dirty = 0;
-static volatile int reglog_cmos6_new = -1;      /* last CMOS override we wrote, (reg << 12) | value */
-static volatile int reglog_800c_new = -1;       /* last ADTG 0x800C value we wrote */
-static int t6_timer_b_written = 0;      /* last timer B we wrote (register value), for the log */
-static int t6_raw_bottom_written = 0;   /* last 0xC0F06088 we wrote, for the log */
-static int t6_head3_written = 0;        /* last HEAD3 / HEAD4 timers we wrote, for the log */
-static int t6_head4_written = 0;
-
-static const uint16_t reglog_adtg_regs[] = {
-    0x8000, 0x800C, 0x805E, 0x8060, 0x8172, 0x8173, 0x8178, 0x8179,
-    0x8196, 0x8197, 0x82B6, 0x82F8, 0x82F9, 0x8806,
-};
-static uint16_t reglog_adtg_val[COUNT(reglog_adtg_regs)][16];  /* [reg][chip select] */
-static uint16_t reglog_adtg_seen[COUNT(reglog_adtg_regs)];     /* chip select bitmask */
-
-static void FAST reglog_cmos_capture(uint16_t * data_buf)
-{
-    int n = 0;
-    int changed = 0;
-    while (data_buf[n] != 0xFFFF && n < COUNT(reglog_cmos))
-    {
-        if (n >= reglog_cmos_n || reglog_cmos[n] != data_buf[n])
-        {
-            changed = 1;
-        }
-        reglog_cmos[n] = data_buf[n];
-        n++;
-    }
-    if (n != reglog_cmos_n) changed = 1;
-    reglog_cmos_n = n;
-    if (changed) reglog_dirty = 1;
-}
-
-static void FAST reglog_adtg_capture(uint32_t cs, uint32_t * data_buf)
-{
-    for (uint32_t * buf = data_buf; *buf != 0xFFFFFFFF; buf++)
-    {
-        int reg = (*buf) >> 16;
-        int val = (*buf) & 0xFFFF;
-        for (int i = 0; i < COUNT(reglog_adtg_regs); i++)
-        {
-            if (reg == reglog_adtg_regs[i])
-            {
-                for (int c = 0; c < 16; c++)
-                {
-                    if ((cs & 0xF) & (1 << c))
-                    {
-                        if (!(reglog_adtg_seen[i] & (1 << c)) || reglog_adtg_val[i][c] != val)
-                        {
-                            reglog_dirty = 1;
-                        }
-                        reglog_adtg_val[i][c] = val;
-                        reglog_adtg_seen[i] |= (1 << c);
-                    }
-                }
-            }
-        }
-    }
-}
-
-static void reglog_print()
-{
-    if (!reglog_dirty) return;
-    reglog_dirty = 0;
-
-    printf("[crop] res=%d fps=%d zoom=%d preset=%d vidmode_ok=%d\n",
-        video_mode_resolution, video_mode_fps, lv_dispsize, crop_preset, cmos_vidmode_ok);
-    printf("[crop] 6804=%x 6014=%x 6008=%x raw=%dx%d\n",
-        (int) shamem_read(0xC0F06804), (int) shamem_read(0xC0F06014), (int) shamem_read(0xC0F06008),
-        raw_info.width, raw_info.height);
-    /* what we sent instead of Canon's values (the lists below are Canon's) */
-    printf("[crop] ours: CMOS=%x 800c=%x 6014=%x 6088=%x\n", reglog_cmos6_new, reglog_800c_new,
-        t6_timer_b_written, t6_raw_bottom_written);
-    printf("[crop] 6084=%x 6088=%x 713c=%x 7150=%x (ours %x %x)\n",
-        (int) shamem_read(0xC0F06084), (int) shamem_read(0xC0F06088),
-        (int) shamem_read(0xC0F0713C), (int) shamem_read(0xC0F07150),
-        t6_head3_written, t6_head4_written);
-
-    char line[160];
-    int len = snprintf(line, sizeof(line), "[crop] CMOS:");
-    for (int i = 0; i < reglog_cmos_n && len < (int) sizeof(line) - 8; i++)
-    {
-        len += snprintf(line + len, sizeof(line) - len, " %d:%03x", reglog_cmos[i] >> 12, reglog_cmos[i] & 0xFFF);
-    }
-    printf("%s\n", line);
-
-    len = snprintf(line, sizeof(line), "[crop] ADTG:");
-    for (int i = 0; i < COUNT(reglog_adtg_regs); i++)
-    {
-        for (int c = 0; c < 16; c++)
-        {
-            if ((reglog_adtg_seen[i] & (1 << c)) && len < (int) sizeof(line) - 20)
-            {
-                len += snprintf(line + len, sizeof(line) - len, " %x[%x]=%x", 1 << c, reglog_adtg_regs[i], reglog_adtg_val[i][c]);
-            }
-        }
-        if (len > 110)
-        {
-            printf("%s\n", line);
-            len = snprintf(line, sizeof(line), "[crop] ADTG:");
-        }
-    }
-    printf("%s\n", line);
-}
-
 
 /* return value:
  *  1: registers checked and appear OK (1080p/720p video mode)
@@ -512,11 +400,6 @@ static int FAST check_cmos_vidmode(uint16_t* data_buf)
 
 static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
-    if (is_1300D)
-    {
-        reglog_cmos_capture((uint16_t*) regs[0]);
-    }
-
     /* make sure we are in 1080p/720p mode */
     if (!is_supported_mode())
     {
@@ -547,21 +430,11 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 
     int cmos_new[10] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
 
-    if (is_1300D)
-    {
-        /* 1300D: the register for the vertical window isn't known yet.
-         * Writing the 700D window value, PACK12(6,29), to CMOS[6] (0x800 in
-         * 720p, like 700D CMOS[7]) gave a black image, so that's not it.
-         * For finding it on the camera, the advanced menu entries
-         * "1300D CMOS reg/value" override one CMOS register in 3x3 720p. */
-        reglog_cmos6_new = -1;
-        if (crop_preset == CROP_PRESET_3x3_1X && is_720p() &&
-            t_cmos_reg >= 0 && t_cmos_reg <= 7)
-        {
-            cmos_new[t_cmos_reg] = t_cmos_val & 0xFFF;
-            reglog_cmos6_new = (t_cmos_reg << 12) | (t_cmos_val & 0xFFF);
-        }
-    }
+    /* 1300D: no CMOS changes. The vertical window register isn't known.
+     * Camera tests in 3x3 720p, each register set to 0: CMOS[0] darker
+     * (gain?), [1]/[2]/[5] horizontal rainbow artifacts, [6] black,
+     * [7] colour shift, [3]/[4] no visible change. CMOS[6] = PACK12(6,29),
+     * the 700D window value, was also black. */
 
     if (is_5D3)
     {
@@ -679,7 +552,7 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         switch (crop_preset)
         {
             case CROP_PRESET_3x3_1X:
-                /* 1300D: vertical window register not known yet, see above */
+                /* 1300D: vertical window register not known (see above) */
                 if (is_1300D)
                 {
                     break;
@@ -844,11 +717,6 @@ extern WEAK_FUNC(ret_0) void fps_override_shutter_blanking();
 
 static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
-    if (is_1300D)
-    {
-        reglog_adtg_capture(regs[0], (uint32_t*) regs[1]);
-    }
-
     if (!is_supported_mode() || !cmos_vidmode_ok)
     {
         /* don't patch other video modes */
@@ -943,7 +811,6 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                 if (((*buf) >> 16) == 0x800C && ((*buf) & 0xFFFF) == 4)
                 {
                     adtg_new[2] = (struct adtg_new) {6, 0x800C, 2};
-                    reglog_800c_new = 2;
                 }
             }
 
@@ -1779,24 +1646,6 @@ static struct menu_entry crop_rec_menu[] =
                 .help2  = "Camera-tested up to 1150 (the full frame). Not saved; restart to clear.",
                 .advanced = 1,
             },
-            {
-                .name   = "1300D CMOS reg",
-                .priv   = &t_cmos_reg,
-                .min    = -1,
-                .max    = 7,
-                .unit   = UNIT_DEC,
-                .help   = "1300D bring-up: CMOS register to override in 3x3 720p (-1 = off).",
-                .help2  = "Canon's values are in Debug -> Save console log.",
-                .advanced = 1,
-            },
-            {
-                .name   = "1300D CMOS value",
-                .priv   = &t_cmos_val,
-                .max    = 0xFFF,
-                .unit   = UNIT_HEX,
-                .help   = "1300D bring-up: value written to the CMOS register above.",
-                .advanced = 1,
-            },
             MENU_ADVANCED_TOGGLE,
             MENU_EOL,
         },
@@ -1946,8 +1795,6 @@ static void crop_rec_1300D_timers()
     {
         EngDrvOutLV(0xC0F06014, timer_b - 1);
         EngDrvOutLV(0xC0F06000, 1);     /* apply timer changes */
-        t6_timer_b_written = timer_b - 1;
-        reglog_dirty = 1;
     }
 
     if (t6_full_raw)
@@ -1978,18 +1825,14 @@ static void crop_rec_1300D_timers()
 
             uint32_t v = ((uint32_t) want << 16) | (bot_right & 0xFFFF);
             EngDrvOutLV(0xC0F06088, v);
-            t6_raw_bottom_written = v;
 
             if (head3 > 0 && head3 + delta < timer_b - 2 &&
                 head4 > 0 && head4 + delta < timer_b - 2)
             {
                 EngDrvOutLV(0xC0F0713C, head3 + delta);
                 EngDrvOutLV(0xC0F07150, head4 + delta);
-                t6_head3_written = head3 + delta;
-                t6_head4_written = head4 + delta;
             }
             EngDrvOutLV(0xC0F06000, 1);     /* apply */
-            reglog_dirty = 1;
         }
     }
 }
@@ -2002,7 +1845,6 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     if (is_1300D && lv)
     {
         crop_rec_1300D_timers();
-        reglog_print();
     }
 
     int menu_shown = gui_menu_shown();
