@@ -93,6 +93,20 @@ Everything below has been checked on a 1300D running firmware 1.1.0.
   still opens.
 - Canon shows its BUSY message while a clip is being saved. This is normal.
 
+### Dual ISO (`dual_iso` module)
+
+- Half of the sensor lines are read at a second ISO, for more dynamic range.
+  Turn it on in the **Expo** menu.
+- Works for photos and for RAW video (`mlv_lite`) in 1080p and 720p. Tested on
+  the camera with base ISO 100 and recovery ISO 1600.
+- Photos must be set to **RAW** image quality, and video needs RAW video turned
+  on. It does nothing for JPEG or H.264.
+- The base ISO (Canon's) and the recovery ISO must be different. ISO 100 is only
+  available when Highlight Tone Priority is off.
+- The files need converting afterwards, for example with `cr2hdr` for photos or
+  MLV App for clips.
+- Details: [#9](https://github.com/shadowlab/magiclantern_1300D/pull/9).
+
 ### MLV playback (`mlv_play` module)
 
 - Play MLV clips in the camera from **Debug → File Manager**: open
@@ -137,9 +151,6 @@ Not available or not yet tried
   setting.
 - **Audio controls:** not available, because the camera has no microphone or
   headphone jacks.
-- **`dual_iso`:** included but not yet tested on the camera. It looks for
-  Canon's ISO tables in memory when it loads and writes what it found to
-  `ML/LOGS/DUALISO.LOG`. If it finds none, the Dual ISO menu doesn't appear.
 - **Firmware 1.2.0:** not yet supported.
 
 Pull request history
@@ -159,7 +170,7 @@ on the [pull requests page](https://github.com/shadowlab/magiclantern_1300D/pull
 | [#6](https://github.com/shadowlab/magiclantern_1300D/pull/6) | Automatic 40 fps in 3x3 720p and the RAW height option |
 | [#7](https://github.com/shadowlab/magiclantern_1300D/pull/7) | Removes the temporary tuning tools from `crop_rec` |
 | [#8](https://github.com/shadowlab/magiclantern_1300D/pull/8) | This README's summary and pull request history |
-| [#9](https://github.com/shadowlab/magiclantern_1300D/pull/9) | `dual_iso` for the 1300D (not yet tested on the camera) |
+| [#9](https://github.com/shadowlab/magiclantern_1300D/pull/9) | `dual_iso` for the 1300D, photos and RAW video |
 
 Emulator
 --------
