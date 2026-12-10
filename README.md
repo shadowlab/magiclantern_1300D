@@ -124,7 +124,9 @@ uses the result in the RAW video menu.
     in `DCIM`, deletes it afterwards, and saves a screenshot of the result
     (`BENCH*.BMP`). A message then shows the card's write speed.
   - **NO** skips the test.
-  - Either way, the question is not asked again.
+  - Either way, the question is not asked again. You can manually run the
+    benchmark test again if needed from **Debug → Benchmarks → Card
+    Benchmarks → Quick R/W benchmark**.
 - **In Movie → RAW video**, any setting that needs more than the card can write
   is greyed, and the status line shows the speed it needs next to the card's
   speed. You can still choose it and try. Settings close to the limit get a
