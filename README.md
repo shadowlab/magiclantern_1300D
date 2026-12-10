@@ -114,8 +114,9 @@ Everything below has been checked on a 1300D running firmware 1.1.0.
 
 ### MLV playback (`mlv_play` module)
 
-- Play MLV clips in the camera from **Debug → File Manager**: open
-  `DCIM/100CANON`, select a clip and choose **View**.
+- Press **Play** to review: MLV clips on the card show up and play like
+  Canon's own files. `mlv_play` is enabled by default; the File Manager isn't
+  needed.
 - 10-bit clips play in colour.
 - Playback is slow, because every frame is converted and drawn in software. The
   **half** quality setting, the default, draws every second line and is
