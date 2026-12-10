@@ -212,6 +212,7 @@ on the [pull requests page](https://github.com/shadowlab/magiclantern_1300D/pull
 | [#9](https://github.com/shadowlab/magiclantern_1300D/pull/9) | `dual_iso` for the 1300D, photos and RAW video |
 | [#10](https://github.com/shadowlab/magiclantern_1300D/pull/10) | SD card benchmark on first start; RAW video settings too fast for the card are greyed out; `bench`, `mlv_lite` and `mlv_play` enabled by default |
 | [#11](https://github.com/shadowlab/magiclantern_1300D/pull/11) | This README's SD card benchmark section, and MLV playback from the Play button |
+| [#12](https://github.com/shadowlab/magiclantern_1300D/pull/12) | `crop_rec` 3x3 720p moves from Experimental to Confirmed working |
 
 Emulator
 --------
