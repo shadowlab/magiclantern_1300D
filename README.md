@@ -158,6 +158,8 @@ on the [pull requests page](https://github.com/shadowlab/magiclantern_1300D/pull
 | [#5](https://github.com/shadowlab/magiclantern_1300D/pull/5) | First working 3x3 720p, with the sensor experiments behind it |
 | [#6](https://github.com/shadowlab/magiclantern_1300D/pull/6) | Automatic 40 fps in 3x3 720p and the RAW height option |
 | [#7](https://github.com/shadowlab/magiclantern_1300D/pull/7) | Removes the temporary tuning tools from `crop_rec` |
+| [#8](https://github.com/shadowlab/magiclantern_1300D/pull/8) | This README's summary and pull request history |
+| [#9](https://github.com/shadowlab/magiclantern_1300D/pull/9) | `dual_iso` for the 1300D (not yet tested on the camera) |
 
 Emulator
 --------
