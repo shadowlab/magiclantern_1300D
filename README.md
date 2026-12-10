@@ -100,7 +100,12 @@ Experimental
     at **40 fps**. The frame rate is set automatically.
   - Tested on the camera: LiveView, H.264 and RAW (960×408 10-bit, mlv_lite)
     record cleanly at 40 fps.
-  - RAW covers only the upper part of the frame for now.
+  - By default, RAW covers the upper part of the frame (up to 1728×692).
+    In the crop_rec submenu, turn on the advanced entries and set
+    **1300D RAW height** to 1150 to get the full frame. It was tested on the
+    camera at 800, 900, 1000 and 1150 lines. Frames that tall need more
+    than the card can write, so continuous recording needs a smaller size,
+    such as 960 wide.
   - While it is active, it logs extra sensor information to the console for
     tuning.
 

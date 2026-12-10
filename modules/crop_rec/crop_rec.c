@@ -1775,8 +1775,8 @@ static struct menu_entry crop_rec_menu[] =
                 .priv   = &t6_full_raw,
                 .max    = COUNT(t6_full_raw_lines) - 1,
                 .choices = CHOICES("Canon", "800", "900", "1000", "1150"),
-                .help   = "1300D 3x3 720p, experimental: make the RAW area taller than",
-                .help2  = "Canon's 720 lines. Not saved; restart to clear.",
+                .help   = "1300D 3x3 720p: make the RAW area taller than Canon's 720 lines.",
+                .help2  = "Camera-tested up to 1150 (the full frame). Not saved; restart to clear.",
                 .advanced = 1,
             },
             {
@@ -1960,7 +1960,9 @@ static void crop_rec_1300D_timers()
          * grew to 1888x1150, but the left optical black was dark in some
          * frames and bright in others, and mlv_lite stopped at once.
          * The 5D3 presets also move the HEAD3/HEAD4 timers (0xC0F0713C,
-         * 0xC0F07150) by the same number of lines, so do that too. */
+         * 0xC0F07150) by the same number of lines; with that, 800, 900,
+         * 1000 and 1150 lines all record clean image at 40 fps
+         * (Canon's 720p HEAD3/HEAD4: 0x29C/0x2D1). */
         uint32_t top_left  = shamem_read(0xC0F06084);
         uint32_t bot_right = shamem_read(0xC0F06088);
         int top    = top_left >> 16;
