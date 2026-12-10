@@ -181,6 +181,8 @@ static int32_t  delta_head3 = 0;
 static int32_t  delta_head4 = 0;
 static uint32_t cmos1_lo = 0, cmos1_hi = 0;
 static uint32_t cmos2 = 0;
+static int t6_full_raw = 0;          /* 1300D: experimental taller raw area in 3x3 720p (not saved) */
+static const int t6_full_raw_lines[] = { 0, 800, 900, 1000, 1150 };
 static int32_t t_cmos_reg = -1;    /* 1300D bring-up: CMOS register to override in 3x3 720p, -1 = off */
 static uint32_t t_cmos_val = 0;
 
@@ -328,6 +330,10 @@ static volatile int reglog_cmos_n = 0;
 static volatile int reglog_dirty = 0;
 static volatile int reglog_cmos6_new = -1;      /* last CMOS override we wrote, (reg << 12) | value */
 static volatile int reglog_800c_new = -1;       /* last ADTG 0x800C value we wrote */
+static int t6_timer_b_written = 0;      /* last timer B we wrote (register value), for the log */
+static int t6_raw_bottom_written = 0;   /* last 0xC0F06088 we wrote, for the log */
+static int t6_head3_written = 0;        /* last HEAD3 / HEAD4 timers we wrote, for the log */
+static int t6_head4_written = 0;
 
 static const uint16_t reglog_adtg_regs[] = {
     0x8000, 0x800C, 0x805E, 0x8060, 0x8172, 0x8173, 0x8178, 0x8179,
@@ -392,7 +398,12 @@ static void reglog_print()
         (int) shamem_read(0xC0F06804), (int) shamem_read(0xC0F06014), (int) shamem_read(0xC0F06008),
         raw_info.width, raw_info.height);
     /* what we sent instead of Canon's values (the lists below are Canon's) */
-    printf("[crop] ours: CMOS=%x 800c=%x\n", reglog_cmos6_new, reglog_800c_new);
+    printf("[crop] ours: CMOS=%x 800c=%x 6014=%x 6088=%x\n", reglog_cmos6_new, reglog_800c_new,
+        t6_timer_b_written, t6_raw_bottom_written);
+    printf("[crop] 6084=%x 6088=%x 713c=%x 7150=%x (ours %x %x)\n",
+        (int) shamem_read(0xC0F06084), (int) shamem_read(0xC0F06088),
+        (int) shamem_read(0xC0F0713C), (int) shamem_read(0xC0F07150),
+        t6_head3_written, t6_head4_written);
 
     char line[160];
     int len = snprintf(line, sizeof(line), "[crop] CMOS:");
@@ -1760,6 +1771,15 @@ static struct menu_entry crop_rec_menu[] =
                 .advanced = 1,
             },
             {
+                .name   = "1300D RAW height",
+                .priv   = &t6_full_raw,
+                .max    = COUNT(t6_full_raw_lines) - 1,
+                .choices = CHOICES("Canon", "800", "900", "1000", "1150"),
+                .help   = "1300D 3x3 720p: make the RAW area taller than Canon's 720 lines.",
+                .help2  = "Camera-tested up to 1150 (the full frame). Not saved; restart to clear.",
+                .advanced = 1,
+            },
+            {
                 .name   = "1300D CMOS reg",
                 .priv   = &t_cmos_reg,
                 .min    = -1,
@@ -1890,6 +1910,90 @@ static void set_zoom(int zoom)
 
 
 /* when closing ML menu, check whether we need to refresh the LiveView */
+/* 1300D 3x3 720p: reading every 3rd line over the full height takes about
+ * 1200 lines per frame, more than the 880 of a 720p60 frame (the image
+ * wraps). Lengthen the frame with timer B (0xC0F06014, VSize), written the
+ * same way FPS override does on this camera, for about 40 fps (camera test:
+ * 40 fps clean, 43 fps green tint). Canon rewrites the timers whenever
+ * LiveView restarts; the polling loop puts ours back.
+ * A longer frame set elsewhere (FPS override below 40 fps) is left alone. */
+#define T6_3X3_FPS       40
+#define T6_TG_FREQ       28800000
+
+
+static void crop_rec_1300D_timers()
+{
+    if (!is_1300D || !lv || !patch_active || !cmos_vidmode_ok ||
+        crop_preset != CROP_PRESET_3x3_1X || !is_720p() || lv_dispsize != 1)
+    {
+        return;
+    }
+
+    /* register values are timer - 1 */
+    int timer_a = (shamem_read(0xC0F06008) & 0xFFFF) + 1;
+    int timer_b_reg = shamem_read(0xC0F06014) & 0xFFFF;
+    if (timer_a < 400 || timer_a > 2000)
+    {
+        /* not the 720p timers we know (546 at 50/60 fps); leave it */
+        return;
+    }
+
+    /* fps = TG_FREQ / (timer_a * timer_b); round timer B up (fps at most 40) */
+    int per_frame = T6_TG_FREQ / T6_3X3_FPS;    /* 720000 clocks */
+    int timer_b = (per_frame + timer_a - 1) / timer_a;
+
+    if (timer_b_reg + 1 < timer_b)
+    {
+        EngDrvOutLV(0xC0F06014, timer_b - 1);
+        EngDrvOutLV(0xC0F06000, 1);     /* apply timer changes */
+        t6_timer_b_written = timer_b - 1;
+        reglog_dirty = 1;
+    }
+
+    if (t6_full_raw)
+    {
+        /* 0xC0F06084 / 0xC0F06088: raw area first / last line (high half)
+         * and column (low half); ML's raw buffer size comes from these.
+         * Canon's 720p area ends at line 720, so RAW gets only the upper
+         * part of the 3x3 frame. Extend the last line (experimental).
+         * Camera test with only 0xC0F06088 extended (1151): ML's raw buffer
+         * grew to 1888x1150, but the left optical black was dark in some
+         * frames and bright in others, and mlv_lite stopped at once.
+         * The 5D3 presets also move the HEAD3/HEAD4 timers (0xC0F0713C,
+         * 0xC0F07150) by the same number of lines; with that, 800, 900,
+         * 1000 and 1150 lines all record clean image at 40 fps
+         * (Canon's 720p HEAD3/HEAD4: 0x29C/0x2D1). */
+        uint32_t top_left  = shamem_read(0xC0F06084);
+        uint32_t bot_right = shamem_read(0xC0F06088);
+        int top    = top_left >> 16;
+        int bottom = bot_right >> 16;
+        int lines  = t6_full_raw_lines[t6_full_raw];
+        int want   = top + lines;
+        if (top > 0 && bottom > top && bottom < want && want < timer_b - 20)
+        {
+            /* Canon's values, read before we change anything in this frame */
+            int delta = want - bottom;
+            int head3 = shamem_read(0xC0F0713C);
+            int head4 = shamem_read(0xC0F07150);
+
+            uint32_t v = ((uint32_t) want << 16) | (bot_right & 0xFFFF);
+            EngDrvOutLV(0xC0F06088, v);
+            t6_raw_bottom_written = v;
+
+            if (head3 > 0 && head3 + delta < timer_b - 2 &&
+                head4 > 0 && head4 + delta < timer_b - 2)
+            {
+                EngDrvOutLV(0xC0F0713C, head3 + delta);
+                EngDrvOutLV(0xC0F07150, head4 + delta);
+                t6_head3_written = head3 + delta;
+                t6_head4_written = head4 + delta;
+            }
+            EngDrvOutLV(0xC0F06000, 1);     /* apply */
+            reglog_dirty = 1;
+        }
+    }
+}
+
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
 {
     /* also check at startup */
@@ -1897,6 +2001,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
 
     if (is_1300D && lv)
     {
+        crop_rec_1300D_timers();
         reglog_print();
     }
 

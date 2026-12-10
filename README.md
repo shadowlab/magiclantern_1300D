@@ -94,9 +94,20 @@ Everything below has been checked on a 1300D running firmware 1.1.0.
 Experimental
 ------------
 
-- **`crop_rec` (3x3 720p):** this mode makes RAW pixels square in the 720p
-  50/60 fps modes. It is included, but it hasn't been tried on the camera yet.
-  While it is active, it logs extra sensor information to the console for tuning.
+- **`crop_rec` (3x3 720p):** in the 720p 50/60 fps modes, this reads every
+  3rd sensor line instead of every 5th, so RAW pixels are square.
+  - The full sensor height doesn't fit in a 60 fps frame, so this mode runs
+    at **40 fps**. The frame rate is set automatically.
+  - Tested on the camera: LiveView, H.264 and RAW (960×408 10-bit, mlv_lite)
+    record cleanly at 40 fps.
+  - By default, RAW covers the upper part of the frame (up to 1728×692).
+    In the crop_rec submenu, turn on the advanced entries and set
+    **1300D RAW height** to 1150 to get the full frame. It was tested on the
+    camera at 800, 900, 1000 and 1150 lines. Frames that tall need more
+    than the card can write, so continuous recording needs a smaller size,
+    such as 960 wide.
+  - While it is active, it logs extra sensor information to the console for
+    tuning.
 
 Not available or not yet tried
 ------------------------------
