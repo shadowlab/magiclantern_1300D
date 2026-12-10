@@ -600,6 +600,192 @@ static int dual_iso_disable(uint32_t start_addr, int size, int count, uint32_t* 
     return 0;
 }
 
+/* 1300D: Canon copies the CMOS ISO tables to RAM at boot, as on 550D/600D,
+ * and the RAM address isn't known yet. The 1300D has the same 18 MP sensor
+ * as 550D/600D, so we expect the same CMOS register 0 layout:
+ *   bits 0-1 flag, 2-4 ISO (first lines), 5-7 ISO (other lines), 12-15 reg = 0
+ * with one 16-bit entry per full-stop ISO (100, 200, 400, ...) at a fixed
+ * stride (600D: 18 bytes in photo mode, 30 in LiveView).
+ * We search RAM for such tables: both ISO fields 0, 1, 2, 3, 4 (at least)
+ * in consecutive entries, same flag and same other bits in every entry.
+ * The hits are written to ML/LOGS/DUALISO.LOG for checking on the camera. */
+#define T6_SCAN_START   0x00100000
+#define T6_SCAN_END     0x01000000
+#define T6_NEAR_START   0x00500000
+#define T6_NEAR_END     0x00600000
+#define T6_MIN_STRIDE   4
+#define T6_MAX_STRIDE   64
+#define T6_MIN_COUNT    5
+#define T6_MAX_COUNT    8
+#define T6_MAX_HITS     8
+
+struct t6_cmos_table
+{
+    uint32_t addr;      /* uncacheable address of the ISO 100 entry */
+    int stride;
+    int count;
+};
+
+static struct t6_cmos_table t6_hits[T6_MAX_HITS];
+static int t6_num_hits = 0;
+
+#define T6_MAX_EXTRA    3
+static struct t6_cmos_table t6_extra[T6_MAX_EXTRA];
+static int t6_num_extra = 0;
+static int t6_scan_ms = 0;
+
+static inline uint16_t t6_hw(uint32_t addr)
+{
+    return *(volatile uint16_t *)UNCACHEABLE(addr);
+}
+
+/* entry k of a table that starts with v0 */
+static int t6_entry_ok(uint16_t v, uint16_t v0, int k)
+{
+    return (v >> 12) == 0                       /* CMOS register 0 */
+        && (v & 0x0F03) == (v0 & 0x0F03)        /* same flag and other bits */
+        && ((v >> 2) & 7) == k                  /* ISO field 1 */
+        && ((v >> 5) & 7) == k;                 /* ISO field 2 */
+}
+
+/* v is a candidate ISO 200 entry at addr; try every stride */
+static void t6_check_candidate(uint32_t addr)
+{
+    uint16_t v1 = t6_hw(addr);
+    for (int s = T6_MIN_STRIDE; s <= T6_MAX_STRIDE; s += 2)
+    {
+        uint32_t a0 = addr - s;
+        uint16_t v0 = t6_hw(a0);
+        if (!t6_entry_ok(v0, v0, 0) || !t6_entry_ok(v1, v0, 1))
+            continue;
+
+        int count = 2;
+        while (count < T6_MAX_COUNT && t6_entry_ok(t6_hw(a0 + count * s), v0, count))
+            count++;
+
+        if (count < T6_MIN_COUNT)
+            continue;
+
+        if (t6_num_hits < T6_MAX_HITS)
+        {
+            t6_hits[t6_num_hits].addr = (uint32_t) UNCACHEABLE(a0);
+            t6_hits[t6_num_hits].stride = s;
+            t6_hits[t6_num_hits].count = count;
+        }
+        t6_num_hits++;
+    }
+}
+
+static uint32_t t6_scan_start = 0;
+static uint32_t t6_scan_end = 0;
+
+static void t6_scan_range(uint32_t start, uint32_t end)
+{
+    t6_scan_start = start;
+    t6_scan_end = end;
+    t6_num_hits = 0;
+
+    for (uint32_t addr = start; addr < end; addr += 4)
+    {
+        uint32_t w = *(volatile uint32_t *)UNCACHEABLE(addr);
+
+        /* quick reject: register 0, both ISO fields = 1 (ISO 200) */
+        if ((w & 0xF0FC) == 0x0024)
+            t6_check_candidate(addr);
+        if (((w >> 16) & 0xF0FC) == 0x0024)
+            t6_check_candidate(addr + 2);
+    }
+}
+
+static void t6_find_cmos_iso_tables(void)
+{
+    int t0 = get_ms_clock();
+
+    /* first camera tests: the tables were at 0x585080-0x586480 on every boot,
+     * so look near there first, and search the whole range only if needed */
+    t6_scan_range(T6_NEAR_START, T6_NEAR_END);
+    if (t6_num_hits < 2)
+        t6_scan_range(T6_SCAN_START, T6_SCAN_END);
+
+    t6_scan_ms = get_ms_clock() - t0;
+}
+
+/* pick the photo table (600D stride 18) and the LiveView table (600D stride 30) */
+static void t6_select_tables(void)
+{
+    struct t6_cmos_table * ph = 0;
+    struct t6_cmos_table * lv = 0;
+    int n = MIN(t6_num_hits, T6_MAX_HITS);
+
+    for (int i = 0; i < n; i++)
+    {
+        if (!ph && t6_hits[i].stride == 18) ph = &t6_hits[i];
+        if (!lv && t6_hits[i].stride == 30) lv = &t6_hits[i];
+    }
+
+    /* other strides: the smallest one is photo, the next larger one LiveView */
+    int ph_found = (ph != 0), lv_found = (lv != 0);
+    for (int i = 0; i < n && !ph_found; i++)
+        if (&t6_hits[i] != lv && (!ph || t6_hits[i].stride < ph->stride))
+            ph = &t6_hits[i];
+    for (int i = 0; i < n && !lv_found && ph; i++)
+        if (t6_hits[i].stride > ph->stride && (!lv || t6_hits[i].stride < lv->stride))
+            lv = &t6_hits[i];
+
+    if (ph)
+    {
+        PHOTO_CMOS_ISO_START = ph->addr;
+        PHOTO_CMOS_ISO_SIZE  = ph->stride;
+        PHOTO_CMOS_ISO_COUNT = MIN(ph->count, 7);   /* up to ISO 6400 */
+    }
+    /* every other table is patched together with the LiveView one: the 1300D
+     * has 4 tables and we don't know yet which one each video mode uses
+     * (first test: patching stride 30 alone did nothing in 720p) */
+    for (int i = 0; i < n; i++)
+        if (&t6_hits[i] != ph && &t6_hits[i] != lv && t6_num_extra < T6_MAX_EXTRA)
+            t6_extra[t6_num_extra++] = t6_hits[i];
+
+    if (lv)
+    {
+        FRAME_CMOS_ISO_START = lv->addr;
+        FRAME_CMOS_ISO_SIZE  = lv->stride;
+        FRAME_CMOS_ISO_COUNT = MIN(lv->count, 7);
+    }
+
+    CMOS_ISO_BITS = 3;
+    CMOS_FLAG_BITS = 2;
+    CMOS_EXPECTED_FLAG = ph ? (t6_hw(ph->addr) & 3) : lv ? (t6_hw(lv->addr) & 3) : 0;
+}
+
+static void t6_write_log(void)
+{
+    FILE * f = FIO_CreateFile("ML/LOGS/DUALISO.LOG");
+    if (!f) return;
+
+    my_fprintf(f, "dual_iso 1300D CMOS ISO table search\n");
+    my_fprintf(f, "range %08x-%08x, %d ms, %d hit(s)\n",
+        t6_scan_start, t6_scan_end, t6_scan_ms, t6_num_hits);
+
+    for (int i = 0; i < MIN(t6_num_hits, T6_MAX_HITS); i++)
+    {
+        my_fprintf(f, "hit %d: addr %08x stride %d count %d:",
+            i, t6_hits[i].addr, t6_hits[i].stride, t6_hits[i].count);
+        for (int k = 0; k < t6_hits[i].count; k++)
+            my_fprintf(f, " %04x", t6_hw(t6_hits[i].addr + k * t6_hits[i].stride));
+        my_fprintf(f, "\n");
+    }
+
+    my_fprintf(f, "photo: %08x stride %d count %d\n",
+        PHOTO_CMOS_ISO_START, PHOTO_CMOS_ISO_SIZE, PHOTO_CMOS_ISO_COUNT);
+    my_fprintf(f, "frame: %08x stride %d count %d\n",
+        FRAME_CMOS_ISO_START, FRAME_CMOS_ISO_SIZE, FRAME_CMOS_ISO_COUNT);
+    for (int i = 0; i < t6_num_extra; i++)
+        my_fprintf(f, "frame extra: %08x stride %d count %d\n",
+            t6_extra[i].addr, t6_extra[i].stride, MIN(t6_extra[i].count, 7));
+    my_fprintf(f, "flag %d\n", CMOS_EXPECTED_FLAG);
+    FIO_CloseFile(f);
+}
+
 static struct semaphore *dual_iso_sem = NULL;
 
 /* Photo mode: always enable */
@@ -627,6 +813,8 @@ static unsigned int dual_iso_refresh(unsigned int ctx)
     // and these arrays can be removed.
     static uint32_t backup_lv[20];
     static uint32_t backup_ph[20];
+    static uint32_t t6_backup_extra[T6_MAX_EXTRA][20];
+    static int t6_extra_enabled[T6_MAX_EXTRA];
     int mv = is_movie_mode() ? 1 : 0;
     int lvi = lv ? 1 : 0;
     int raw_mv = mv && lv && raw_lv_is_enabled();
@@ -645,6 +833,12 @@ static unsigned int dual_iso_refresh(unsigned int ctx)
     if (enabled_lv && setting_changed)
     {
         dual_iso_disable(FRAME_CMOS_ISO_START, FRAME_CMOS_ISO_SIZE, FRAME_CMOS_ISO_COUNT, backup_lv);
+        for (int i = 0; i < t6_num_extra; i++)
+            if (t6_extra_enabled[i])
+            {
+                dual_iso_disable(t6_extra[i].addr, t6_extra[i].stride, MIN(t6_extra[i].count, 7), t6_backup_extra[i]);
+                t6_extra_enabled[i] = 0;
+            }
         enabled_lv = 0;
     }
     
@@ -667,6 +861,13 @@ static unsigned int dual_iso_refresh(unsigned int ctx)
         enabled_lv = 1;
         int err = dual_iso_enable(FRAME_CMOS_ISO_START, FRAME_CMOS_ISO_SIZE, FRAME_CMOS_ISO_COUNT, backup_lv);
         if (err) { NotifyBox(10000, "ISOless LV err(%d)", err); enabled_lv = 0; }
+
+        /* 1300D: also patch the other tables found by the RAM search */
+        for (int i = 0; enabled_lv && i < t6_num_extra; i++)
+        {
+            int e = dual_iso_enable(t6_extra[i].addr, t6_extra[i].stride, MIN(t6_extra[i].count, 7), t6_backup_extra[i]);
+            t6_extra_enabled[i] = (e == 0);
+        }
     }
 
     if (setting_changed)
@@ -1215,160 +1416,6 @@ static uint32_t get_photo_cmos_iso_start_6d2(void)
     }
 
     return ram_copy_start;
-}
-
-/* 1300D: Canon copies the CMOS ISO tables to RAM at boot, as on 550D/600D,
- * and the RAM address isn't known yet. The 1300D has the same 18 MP sensor
- * as 550D/600D, so we expect the same CMOS register 0 layout:
- *   bits 0-1 flag, 2-4 ISO (first lines), 5-7 ISO (other lines), 12-15 reg = 0
- * with one 16-bit entry per full-stop ISO (100, 200, 400, ...) at a fixed
- * stride (600D: 18 bytes in photo mode, 30 in LiveView).
- * We search RAM for such tables: both ISO fields 0, 1, 2, 3, 4 (at least)
- * in consecutive entries, same flag and same other bits in every entry.
- * The hits are written to ML/LOGS/DUALISO.LOG for checking on the camera. */
-#define T6_SCAN_START   0x00100000
-#define T6_SCAN_END     0x01000000
-#define T6_MIN_STRIDE   4
-#define T6_MAX_STRIDE   64
-#define T6_MIN_COUNT    5
-#define T6_MAX_COUNT    8
-#define T6_MAX_HITS     8
-
-struct t6_cmos_table
-{
-    uint32_t addr;      /* uncacheable address of the ISO 100 entry */
-    int stride;
-    int count;
-};
-
-static struct t6_cmos_table t6_hits[T6_MAX_HITS];
-static int t6_num_hits = 0;
-static int t6_scan_ms = 0;
-
-static inline uint16_t t6_hw(uint32_t addr)
-{
-    return *(volatile uint16_t *)UNCACHEABLE(addr);
-}
-
-/* entry k of a table that starts with v0 */
-static int t6_entry_ok(uint16_t v, uint16_t v0, int k)
-{
-    return (v >> 12) == 0                       /* CMOS register 0 */
-        && (v & 0x0F03) == (v0 & 0x0F03)        /* same flag and other bits */
-        && ((v >> 2) & 7) == k                  /* ISO field 1 */
-        && ((v >> 5) & 7) == k;                 /* ISO field 2 */
-}
-
-/* v is a candidate ISO 200 entry at addr; try every stride */
-static void t6_check_candidate(uint32_t addr)
-{
-    uint16_t v1 = t6_hw(addr);
-    for (int s = T6_MIN_STRIDE; s <= T6_MAX_STRIDE; s += 2)
-    {
-        uint32_t a0 = addr - s;
-        uint16_t v0 = t6_hw(a0);
-        if (!t6_entry_ok(v0, v0, 0) || !t6_entry_ok(v1, v0, 1))
-            continue;
-
-        int count = 2;
-        while (count < T6_MAX_COUNT && t6_entry_ok(t6_hw(a0 + count * s), v0, count))
-            count++;
-
-        if (count < T6_MIN_COUNT)
-            continue;
-
-        if (t6_num_hits < T6_MAX_HITS)
-        {
-            t6_hits[t6_num_hits].addr = (uint32_t) UNCACHEABLE(a0);
-            t6_hits[t6_num_hits].stride = s;
-            t6_hits[t6_num_hits].count = count;
-        }
-        t6_num_hits++;
-    }
-}
-
-static void t6_find_cmos_iso_tables(void)
-{
-    int t0 = get_ms_clock();
-
-    for (uint32_t addr = T6_SCAN_START; addr < T6_SCAN_END; addr += 4)
-    {
-        uint32_t w = *(volatile uint32_t *)UNCACHEABLE(addr);
-
-        /* quick reject: register 0, both ISO fields = 1 (ISO 200) */
-        if ((w & 0xF0FC) == 0x0024)
-            t6_check_candidate(addr);
-        if (((w >> 16) & 0xF0FC) == 0x0024)
-            t6_check_candidate(addr + 2);
-    }
-
-    t6_scan_ms = get_ms_clock() - t0;
-}
-
-/* pick the photo table (600D stride 18) and the LiveView table (600D stride 30) */
-static void t6_select_tables(void)
-{
-    struct t6_cmos_table * ph = 0;
-    struct t6_cmos_table * lv = 0;
-    int n = MIN(t6_num_hits, T6_MAX_HITS);
-
-    for (int i = 0; i < n; i++)
-    {
-        if (!ph && t6_hits[i].stride == 18) ph = &t6_hits[i];
-        if (!lv && t6_hits[i].stride == 30) lv = &t6_hits[i];
-    }
-
-    /* other strides: the smallest one is photo, the next larger one LiveView */
-    int ph_found = (ph != 0), lv_found = (lv != 0);
-    for (int i = 0; i < n && !ph_found; i++)
-        if (&t6_hits[i] != lv && (!ph || t6_hits[i].stride < ph->stride))
-            ph = &t6_hits[i];
-    for (int i = 0; i < n && !lv_found && ph; i++)
-        if (t6_hits[i].stride > ph->stride && (!lv || t6_hits[i].stride < lv->stride))
-            lv = &t6_hits[i];
-
-    if (ph)
-    {
-        PHOTO_CMOS_ISO_START = ph->addr;
-        PHOTO_CMOS_ISO_SIZE  = ph->stride;
-        PHOTO_CMOS_ISO_COUNT = MIN(ph->count, 7);   /* up to ISO 6400 */
-    }
-    if (lv)
-    {
-        FRAME_CMOS_ISO_START = lv->addr;
-        FRAME_CMOS_ISO_SIZE  = lv->stride;
-        FRAME_CMOS_ISO_COUNT = MIN(lv->count, 7);
-    }
-
-    CMOS_ISO_BITS = 3;
-    CMOS_FLAG_BITS = 2;
-    CMOS_EXPECTED_FLAG = ph ? (t6_hw(ph->addr) & 3) : lv ? (t6_hw(lv->addr) & 3) : 0;
-}
-
-static void t6_write_log(void)
-{
-    FILE * f = FIO_CreateFile("ML/LOGS/DUALISO.LOG");
-    if (!f) return;
-
-    my_fprintf(f, "dual_iso 1300D CMOS ISO table search\n");
-    my_fprintf(f, "range %08x-%08x, %d ms, %d hit(s)\n",
-        T6_SCAN_START, T6_SCAN_END, t6_scan_ms, t6_num_hits);
-
-    for (int i = 0; i < MIN(t6_num_hits, T6_MAX_HITS); i++)
-    {
-        my_fprintf(f, "hit %d: addr %08x stride %d count %d:",
-            i, t6_hits[i].addr, t6_hits[i].stride, t6_hits[i].count);
-        for (int k = 0; k < t6_hits[i].count; k++)
-            my_fprintf(f, " %04x", t6_hw(t6_hits[i].addr + k * t6_hits[i].stride));
-        my_fprintf(f, "\n");
-    }
-
-    my_fprintf(f, "photo: %08x stride %d count %d\n",
-        PHOTO_CMOS_ISO_START, PHOTO_CMOS_ISO_SIZE, PHOTO_CMOS_ISO_COUNT);
-    my_fprintf(f, "frame: %08x stride %d count %d\n",
-        FRAME_CMOS_ISO_START, FRAME_CMOS_ISO_SIZE, FRAME_CMOS_ISO_COUNT);
-    my_fprintf(f, "flag %d\n", CMOS_EXPECTED_FLAG);
-    FIO_CloseFile(f);
 }
 
 /* callback routine for mlv_rec to add a custom DISO block after recording started (which already was specified in mlv.h in definition phase) */
