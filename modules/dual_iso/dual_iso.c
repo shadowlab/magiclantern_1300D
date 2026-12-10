@@ -786,6 +786,109 @@ static void t6_write_log(void)
     FIO_CloseFile(f);
 }
 
+
+/* 1300D: optional log of CMOS register 0 (ISO) writes, to see which table
+ * each video mode reads. Hooks Canon's CMOS write function (same address as
+ * crop_rec uses, so don't use both at once). Entries are collected in the
+ * hook and written to ML/LOGS/DUALCMOS.LOG from the shoot task. */
+#define T6_CMOS_WRITE       0xFE3AA3E4
+#define T6_MEM_CMOS_WRITE   0xE92D41F0
+#define T6_LOG_MAX          64
+
+static CONFIG_INT("dual_iso.t6_cmos_log", t6_cmos_log, 0);
+static int t6_hook_active = 0;
+
+struct t6_cmos_entry
+{
+    uint32_t ptr;       /* address the value was read from */
+    uint16_t value;
+    uint8_t  movie;
+    uint8_t  res;       /* video_mode_resolution: 0 1080p, 1 720p, 2 480p */
+};
+
+static struct t6_cmos_entry t6_log[T6_LOG_MAX];
+static volatile int t6_log_count = 0;
+static int t6_log_written = 0;
+
+static void FAST t6_cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    uint16_t * data = (uint16_t *) regs[0];
+
+    for (int i = 0; i < 32 && data[i] != 0xFFFF; i++)
+    {
+        uint16_t v = data[i];
+        if ((v >> 12) != 0)
+            continue;
+
+        int n = t6_log_count;
+        if (n >= T6_LOG_MAX)
+            return;
+
+        /* skip repeats of an entry we already have */
+        int seen = 0;
+        for (int k = 0; k < n && !seen; k++)
+            seen = (t6_log[k].ptr == (uint32_t) &data[i] && t6_log[k].value == v
+                    && t6_log[k].res == video_mode_resolution && t6_log[k].movie == is_movie_mode());
+        if (seen)
+            continue;
+
+        t6_log[n].ptr = (uint32_t) &data[i];
+        t6_log[n].value = v;
+        t6_log[n].movie = is_movie_mode();
+        t6_log[n].res = video_mode_resolution;
+        t6_log_count = n + 1;
+    }
+}
+
+static const char * t6_table_name(uint32_t ptr)
+{
+    if (PHOTO_CMOS_ISO_START && ptr >= PHOTO_CMOS_ISO_START && ptr < PHOTO_CMOS_ISO_START + PHOTO_CMOS_ISO_SIZE * PHOTO_CMOS_ISO_COUNT)
+        return "photo (stride 18)";
+    if (FRAME_CMOS_ISO_START && ptr >= FRAME_CMOS_ISO_START && ptr < FRAME_CMOS_ISO_START + FRAME_CMOS_ISO_SIZE * FRAME_CMOS_ISO_COUNT)
+        return "frame (stride 30)";
+    for (int i = 0; i < t6_num_extra; i++)
+        if (ptr >= t6_extra[i].addr && ptr < t6_extra[i].addr + t6_extra[i].stride * t6_extra[i].count)
+            return t6_extra[i].stride == 28 ? "extra (stride 28)" : t6_extra[i].stride == 20 ? "extra (stride 20)" : "extra";
+    return "unknown";
+}
+
+/* called from the shoot task */
+static void t6_cmos_log_step(void)
+{
+    if (!is_camera("1300D", "1.1.0"))
+        return;
+
+    if (t6_cmos_log && !t6_hook_active)
+    {
+        int err = patch_hook_function(T6_CMOS_WRITE, T6_MEM_CMOS_WRITE, &t6_cmos_hook, "dual_iso: CMOS[0] log");
+        t6_hook_active = (err == 0);
+        if (err) NotifyBox(5000, "CMOS log: hook failed (%d)", err);
+    }
+    else if (!t6_cmos_log && t6_hook_active)
+    {
+        unpatch_memory(T6_CMOS_WRITE);
+        t6_hook_active = 0;
+    }
+
+    int n = t6_log_count;
+    if (n == t6_log_written || RECORDING)
+        return;
+
+    FILE * f = FIO_CreateFile("ML/LOGS/DUALCMOS.LOG");
+    if (!f) return;
+    my_fprintf(f, "CMOS[0] writes seen (address, value, mode)\n");
+    for (int i = 0; i < n; i++)
+    {
+        my_fprintf(f, "%08x %04x %s %s %s\n",
+            t6_log[i].ptr, t6_log[i].value,
+            t6_log[i].movie ? "movie" : "photo",
+            t6_log[i].res == 0 ? "1080p" : t6_log[i].res == 1 ? "720p" : "480p",
+            t6_table_name(t6_log[i].ptr));
+    }
+    FIO_CloseFile(f);
+    t6_log_written = n;
+}
+
 static struct semaphore *dual_iso_sem = NULL;
 
 /* Photo mode: always enable */
@@ -797,6 +900,9 @@ static int enabled_ph = 0;
 /* thread safe */
 static unsigned int dual_iso_refresh(unsigned int ctx)
 {
+    if (ctx == CTX_SHOOT_TASK)
+        t6_cmos_log_step();
+
     if (!job_state_ready_to_take_pic())
         return 0;
 
@@ -1185,6 +1291,13 @@ static struct menu_entry dual_iso_menu[] =
                 .choices = CHOICES("OFF", "DUAL (unreliable!)"),
                 .help  = "Change file prefix for dual ISO photos (e.g. DUAL0001.CR2).",
                 .help2 = "Will not sync properly in burst mode or when taking pics quickly."
+            },
+            {
+                .name = "CMOS log (1300D)",
+                .priv = &t6_cmos_log,
+                .max = 1,
+                .help  = "Log ISO register writes to ML/LOGS/DUALCMOS.LOG (testing).",
+                .help2 = "Don't use together with crop_rec presets.",
             },
             MENU_EOL,
         },
@@ -1852,4 +1965,5 @@ MODULE_CONFIGS_START()
     MODULE_CONFIG(dual_iso_alternate_iso)
     MODULE_CONFIG(dual_iso_every_other)
     MODULE_CONFIG(dual_iso_file_prefix)
+    MODULE_CONFIG(t6_cmos_log)
 MODULE_CONFIGS_END()
