@@ -124,16 +124,14 @@ uses the result in the RAW video menu.
     in `DCIM`, deletes it afterwards, and saves a screenshot of the result
     (`BENCH*.BMP`). A message then shows the card's write speed.
   - **NO** skips the test.
-  - Either way, the question is not asked again. You can manually run the
-    benchmark test again if needed from **Debug → Benchmarks → Card
-    Benchmarks → Quick R/W benchmark**.
+  - Either way, the question is not asked again.
+- **To measure again**, for example after changing cards, run
+  **Debug → Benchmarks → Card Benchmarks → Quick R/W benchmark**. The new
+  result replaces the old one. The limits apply to the last card measured.
 - **In Movie → RAW video**, any setting that needs more than the card can write
   is greyed, and the status line shows the speed it needs next to the card's
   speed. You can still choose it and try. Settings close to the limit get a
   yellow note: they may record for a while and then stop.
-- **To measure again**, for example after changing cards, run
-  **Debug → Benchmarks → Card Benchmarks → Quick R/W benchmark**. The new
-  result replaces the old one. The limits apply to the last card measured.
 - Speeds are shown as ML's RAW video menu counts them (1 MB = 1,048,576
   bytes). The benchmark screen counts 1 MB as 1,000,000 bytes, so its number is
   about 5% higher.
