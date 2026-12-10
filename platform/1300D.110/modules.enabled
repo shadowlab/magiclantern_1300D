@@ -1,3 +1,6 @@
 # Modules named here are enabled in a fresh install (ML/SETTINGS/<name>.en).
 # bench: asks once to benchmark the SD card; mlv_lite uses the result.
 bench
+# mlv_lite + mlv_play: RAW video recording and playback, so their menus are there from the start.
+mlv_lite
+mlv_play
