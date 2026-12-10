@@ -137,7 +137,9 @@ Not available or not yet tried
   setting.
 - **Audio controls:** not available, because the camera has no microphone or
   headphone jacks.
-- **`dual_iso`:** not yet ported.
+- **`dual_iso`:** included but not yet tested on the camera. It looks for
+  Canon's ISO tables in memory when it loads and writes what it found to
+  `ML/LOGS/DUALISO.LOG`. If it finds none, the Dual ISO menu doesn't appear.
 - **Firmware 1.2.0:** not yet supported.
 
 Pull request history
