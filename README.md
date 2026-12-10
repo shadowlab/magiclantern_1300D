@@ -19,6 +19,8 @@ What this port brings
   shutter movement.
 - **RAW video:** 10-bit RAW recording with `mlv_lite`, continuous at 960×408,
   and in-camera playback with `mlv_play`.
+- **SD card benchmark:** on first start, ML offers to measure your card and
+  then greys out RAW video settings the card can't keep up with.
 - **3x3 720p (experimental):** a `crop_rec` mode with square RAW pixels at
   40 fps, set up automatically.
 - **Automatic builds:** every merged change is built and published as a
@@ -87,13 +89,9 @@ Everything below has been checked on a 1300D running firmware 1.1.0.
 
 - **960×408, 10-bit, 29.97 fps records continuously.**
 - 14-bit, or anything 1280 wide, records only a few seconds before the buffer
-  fills. The camera's card interface writes about 17 MB/s, which is not enough
-  for those modes.
-- The first time you open the ML menu, ML asks whether to benchmark your SD
-  card. Answer YES, and RAW video settings that need more than your card can
-  write are shown greyed, with the speed they need. You can still pick them
-  and try. To measure again (for example, with another
-  card), use **Debug → Benchmarks → Card Benchmarks**.
+  fills. Cards tested in this camera write 17 to 22 MB/s, which is not enough
+  for those modes. See [SD card benchmark](#sd-card-benchmark) to find your
+  card's limit.
 - With RAW video enabled, there is no BUSY screen while idle, and the ML menu
   still opens.
 - Canon shows its BUSY message while a clip is being saved. This is normal.
@@ -111,6 +109,38 @@ Everything below has been checked on a 1300D running firmware 1.1.0.
 - The files need converting afterwards, for example with `cr2hdr` for photos or
   MLV App for clips.
 - Details: [#9](https://github.com/shadowlab/magiclantern_1300D/pull/9).
+
+### SD card benchmark
+
+This is new in this port; standard Magic Lantern doesn't do it. RAW video
+writes every frame uncompressed, so the card's write speed decides which sizes
+and bit depths can record without stopping. This port measures your card and
+uses the result in the RAW video menu.
+
+- **The first time you open the ML menu**, a full-screen question asks
+  *"Benchmark your SD card to determine max video quality?"* Choose YES or NO
+  with LEFT/RIGHT and press SET.
+  - **YES** runs a one-minute read and write test. It writes a temporary file
+    in `DCIM`, deletes it afterwards, and saves a screenshot of the result
+    (`BENCH*.BMP`). A message then shows the card's write speed.
+  - **NO** skips the test.
+  - Either way, the question is not asked again.
+- **In Movie → RAW video**, any setting that needs more than the card can write
+  is greyed, and the status line shows the speed it needs next to the card's
+  speed. You can still choose it and try. Settings close to the limit get a
+  yellow note: they may record for a while and then stop.
+- **To measure again**, for example after changing cards, run
+  **Debug → Benchmarks → Card Benchmarks → Quick R/W benchmark**. The new
+  result replaces the old one. The limits apply to the last card measured.
+- Speeds are shown as ML's RAW video menu counts them (1 MB = 1,048,576
+  bytes). The benchmark screen counts 1 MB as 1,000,000 bytes, so its number is
+  about 5% higher.
+- Measured so far: a Samsung 32 GB Class 6 card writes about 17 MB/s, and a
+  PNY 32 GB Class 10 U1 card about 21 MB/s. With the PNY card, 10-bit RAW at
+  23.976 fps records continuously up to about 1216×544.
+- The `bench`, `mlv_lite` and `mlv_play` modules are enabled in a fresh
+  install, so the question and the RAW video menus are there from the first
+  start.
 
 ### MLV playback (`mlv_play` module)
 
