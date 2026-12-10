@@ -89,6 +89,11 @@ Everything below has been checked on a 1300D running firmware 1.1.0.
 - 14-bit, or anything 1280 wide, records only a few seconds before the buffer
   fills. The camera's card interface writes about 17 MB/s, which is not enough
   for those modes.
+- The first time you open the ML menu, ML asks whether to benchmark your SD
+  card. Answer YES, and the RAW video menu then offers only the sizes and bit
+  depths your card can write fast enough. The others stay available under
+  **RAW video → Unsupported**. To measure again (for example, with another
+  card), use **Debug → Benchmarks → Card Benchmarks**.
 - With RAW video enabled, there is no BUSY screen while idle, and the ML menu
   still opens.
 - Canon shows its BUSY message while a clip is being saved. This is normal.

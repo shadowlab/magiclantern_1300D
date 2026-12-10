@@ -1,0 +1,3 @@
+# Modules named here are enabled in a fresh install (ML/SETTINGS/<name>.en).
+# bench: asks once to benchmark the SD card; mlv_lite uses the result.
+bench

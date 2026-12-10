@@ -12,6 +12,8 @@
 #include <edmac-memcpy.h>
 #include <powersave.h>
 #include <shoot.h>
+#include <config.h>
+#include <notify_box.h>
 
 #include "cache.c"
 
@@ -175,6 +177,140 @@ static void twocard_init()
     bench_menu_show("CF+SD write benchmark (1 min)");
 }
 
+/* First-run question: the first time the ML menu is opened, ask whether to
+ * benchmark the card. YES runs the quick card benchmark, whose write speed
+ * mlv_lite uses to limit the RAW video settings to what the card can write.
+ * Either answer is saved (card.bench.asked in magic.cfg), so it is asked once. */
+
+extern int card_bench_asked;    /* src/fio-ml.c */
+
+static volatile int ask_active = 0;     /* question on screen, keys go to us */
+static volatile int ask_yes = 1;        /* highlighted answer */
+static volatile int ask_answer = -1;    /* -1 = none yet, 0 = NO, 1 = YES */
+static volatile int ask_dirty = 1;      /* redraw needed */
+
+static void ask_draw_button(int x, int y, const char * label, int selected)
+{
+    int fnt = selected
+        ? FONT(FONT_LARGE, COLOR_BLACK, COLOR_WHITE)
+        : FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK);
+    bmp_printf(fnt, x, y, " %s ", label);
+}
+
+static void ask_draw()
+{
+    bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
+    bmp_printf(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK) | FONT_ALIGN_CENTER, 360, 100,
+        "Benchmark your SD card to");
+    bmp_printf(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK) | FONT_ALIGN_CENTER, 360, 140,
+        "determine max video quality?");
+    bmp_printf(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK) | FONT_ALIGN_CENTER, 360, 210,
+        "Takes about a minute. RAW video settings");
+    bmp_printf(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK) | FONT_ALIGN_CENTER, 360, 240,
+        "the card can't keep up with move to Unsupported.");
+    ask_draw_button(220, 300, "YES", ask_yes);
+    ask_draw_button(420, 300, "NO", !ask_yes);
+    bmp_printf(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK) | FONT_ALIGN_CENTER, 360, 400,
+        "LEFT/RIGHT to choose, SET to confirm");
+}
+
+static unsigned int bench_keypress_cbr(unsigned int key)
+{
+    if (!ask_active)
+    {
+        return 1;
+    }
+
+    switch (key)
+    {
+        case MODULE_KEY_PRESS_LEFT:
+        case MODULE_KEY_WHEEL_LEFT:
+        case MODULE_KEY_WHEEL_UP:
+            ask_yes = 1;
+            ask_dirty = 1;
+            break;
+        case MODULE_KEY_PRESS_RIGHT:
+        case MODULE_KEY_WHEEL_RIGHT:
+        case MODULE_KEY_WHEEL_DOWN:
+            ask_yes = 0;
+            ask_dirty = 1;
+            break;
+        case MODULE_KEY_PRESS_SET:
+        case MODULE_KEY_JOY_CENTER:
+            ask_answer = ask_yes;
+            break;
+    }
+
+    /* while the question is on screen, no other key does anything */
+    return 0;
+}
+
+static void bench_ask_task()
+{
+    /* wait for the ML menu to be opened for the first time */
+    while (!gui_menu_shown())
+    {
+        msleep(200);
+    }
+    msleep(500);
+
+    /* show the question in place of the menu */
+    gui_stop_menu();
+    while (gui_menu_shown())
+    {
+        msleep(50);
+    }
+    msleep(300);
+
+    canon_gui_disable_front_buffer();
+    ask_yes = 1;
+    ask_answer = -1;
+    ask_dirty = 1;
+    ask_active = 1;
+
+    int last_draw = 0;
+    while (ask_answer < 0)
+    {
+        if (gui_menu_shown())
+        {
+            /* the menu key bypasses us; keep the question up */
+            gui_stop_menu();
+            ask_dirty = 1;
+        }
+
+        /* redraw on change, and now and then in case something drew over it */
+        if (ask_dirty || get_ms_clock() - last_draw > 1000)
+        {
+            ask_dirty = 0;
+            ask_draw();
+            last_draw = get_ms_clock();
+        }
+        msleep(50);
+    }
+
+    ask_active = 0;
+    card_bench_asked = 1;
+
+    if (ask_answer)
+    {
+        card_benchmark_run(0);
+        int card = card_bench_write_speed;
+        if (card > 0)
+        {
+            NotifyBox(5000, "Card writes %d.%d MB/s.\nFaster RAW settings: RAW video > Unsupported.",
+                card / 100, (card / 10) % 10);
+        }
+    }
+    else
+    {
+        clrscr();
+        canon_gui_enable_front_buffer(1);
+    }
+
+    /* save now, so the question isn't asked again even without a clean shutdown */
+    config_save();
+}
+
 static unsigned int bench_init()
 {
     int cf_present = is_dir("A:/");
@@ -187,6 +323,11 @@ static unsigned int bench_init()
     
     menu_add("Debug", bench_menu, COUNT(bench_menu));
     
+    if (!card_bench_asked)
+    {
+        task_create("bench_ask", 0x1c, 0x1000, bench_ask_task, (void*)0);
+    }
+
     return 0;
 }
 
@@ -199,3 +340,7 @@ MODULE_INFO_START()
     MODULE_INIT(bench_init)
     MODULE_DEINIT(bench_deinit)
 MODULE_INFO_END()
+
+MODULE_CBRS_START()
+    MODULE_CBR(CBR_KEYPRESS, bench_keypress_cbr, 0)
+MODULE_CBRS_END()

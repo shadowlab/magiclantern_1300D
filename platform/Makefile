@@ -255,6 +255,12 @@ zip_contents:: $(BUILD_DIR)/$(ML_MODULES_SYM_NAME) \
 	rm -f $(ZIP_MODULES_DIR)/*.hid $(ZIP_MODULES_DIR)/*.mo
 	$(PYTHON) $(PLATFORM_DIR)/create_hid_files.py modules.hidden $(ZIP_MODULES_DIR)
 	$(PYTHON) $(PLATFORM_DIR)/copy_included_modules.py modules.included $(CAM_MODULES_DIR) $(ZIP_MODULES_DIR)
+	# modules named in modules.enabled (optional) start enabled: ship their
+	# ML/SETTINGS/<name>.en flag files, as the Modules menu writes them
+	if [ -f modules.enabled ]; then \
+	    mkdir -p $(ZIP_DIR)/ML/SETTINGS; \
+	    for m in $$(grep -v '^#' modules.enabled); do touch $(ZIP_DIR)/ML/SETTINGS/$$m.en; done; \
+	fi
 endif
 
 # If installer/99D/ML-SETUP.FIR exists, use it, otherwise
