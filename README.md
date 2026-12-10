@@ -137,7 +137,8 @@ uses the result in the RAW video menu.
   about 5% higher.
 - Measured so far: a Samsung 32 GB Class 6 card writes about 17 MB/s, and a
   PNY 32 GB Class 10 U1 card about 21 MB/s. With the PNY card, 10-bit RAW at
-  23.976 fps records continuously up to about 1216×544.
+  23.976 fps should record continuously up to about 1216×544 (estimated from
+  its speed, not yet recorded).
 - The `bench`, `mlv_lite` and `mlv_play` modules are enabled in a fresh
   install, so the question and the RAW video menus are there from the first
   start.
