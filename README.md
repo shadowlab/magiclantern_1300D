@@ -110,7 +110,7 @@ Everything below has been checked on a 1300D running firmware 1.1.0.
   MLV App for clips.
 - Details: [#9](https://github.com/shadowlab/magiclantern_1300D/pull/9).
 
-### SD card benchmark
+### Automatic SD card benchmark
 
 This is new in this port; standard Magic Lantern doesn't do it. RAW video
 writes every frame uncompressed, so the card's write speed decides which sizes
