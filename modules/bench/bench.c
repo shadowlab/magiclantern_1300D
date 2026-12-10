@@ -207,7 +207,7 @@ static void ask_draw()
     bmp_printf(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK) | FONT_ALIGN_CENTER, 360, 210,
         "Takes about a minute. RAW video settings");
     bmp_printf(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK) | FONT_ALIGN_CENTER, 360, 240,
-        "the card can't keep up with move to Unsupported.");
+        "the card can't keep up with are greyed out.");
     ask_draw_button(220, 300, "YES", ask_yes);
     ask_draw_button(420, 300, "NO", !ask_yes);
     bmp_printf(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK) | FONT_ALIGN_CENTER, 360, 400,
@@ -293,11 +293,13 @@ static void bench_ask_task()
 
     if (ask_answer)
     {
+        powersave_prohibit();
         card_benchmark_run(0);
+        powersave_permit();
         int card = card_bench_write_speed;
         if (card > 0)
         {
-            NotifyBox(5000, "Card writes %d.%d MB/s.\nFaster RAW settings: RAW video > Unsupported.",
+            NotifyBox(5000, "Card writes %d.%d MB/s.\nRAW settings over that are greyed out.",
                 card / 100, (card / 10) % 10);
         }
     }
@@ -325,7 +327,9 @@ static unsigned int bench_init()
     
     if (!card_bench_asked)
     {
-        task_create("bench_ask", 0x1c, 0x1000, bench_ask_task, (void*)0);
+        /* same stack size as the menu's benchmark task: the benchmark
+         * overflowed a 4 KB stack, and its result was lost */
+        task_create("bench_ask", 0x1a, 0x8000, bench_ask_task, (void*)0);
     }
 
     return 0;

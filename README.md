@@ -90,9 +90,9 @@ Everything below has been checked on a 1300D running firmware 1.1.0.
   fills. The camera's card interface writes about 17 MB/s, which is not enough
   for those modes.
 - The first time you open the ML menu, ML asks whether to benchmark your SD
-  card. Answer YES, and the RAW video menu then offers only the sizes and bit
-  depths your card can write fast enough. The others stay available under
-  **RAW video → Unsupported**. To measure again (for example, with another
+  card. Answer YES, and RAW video settings that need more than your card can
+  write are shown greyed, with the speed they need. You can still pick them
+  and try. To measure again (for example, with another
   card), use **Debug → Benchmarks → Card Benchmarks**.
 - With RAW video enabled, there is no BUSY screen while idle, and the ML menu
   still opens.
