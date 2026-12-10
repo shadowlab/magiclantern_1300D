@@ -89,6 +89,11 @@ Everything below has been checked on a 1300D running firmware 1.1.0.
 - 14-bit, or anything 1280 wide, records only a few seconds before the buffer
   fills. The camera's card interface writes about 17 MB/s, which is not enough
   for those modes.
+- The first time you open the ML menu, ML asks whether to benchmark your SD
+  card. Answer YES, and RAW video settings that need more than your card can
+  write are shown greyed, with the speed they need. You can still pick them
+  and try. To measure again (for example, with another
+  card), use **Debug → Benchmarks → Card Benchmarks**.
 - With RAW video enabled, there is no BUSY screen while idle, and the ML menu
   still opens.
 - Canon shows its BUSY message while a clip is being saved. This is normal.
@@ -171,6 +176,7 @@ on the [pull requests page](https://github.com/shadowlab/magiclantern_1300D/pull
 | [#7](https://github.com/shadowlab/magiclantern_1300D/pull/7) | Removes the temporary tuning tools from `crop_rec` |
 | [#8](https://github.com/shadowlab/magiclantern_1300D/pull/8) | This README's summary and pull request history |
 | [#9](https://github.com/shadowlab/magiclantern_1300D/pull/9) | `dual_iso` for the 1300D, photos and RAW video |
+| [#10](https://github.com/shadowlab/magiclantern_1300D/pull/10) | SD card benchmark on first start; RAW video settings too fast for the card are greyed out; `bench`, `mlv_lite` and `mlv_play` enabled by default |
 
 Emulator
 --------

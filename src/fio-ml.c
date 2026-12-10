@@ -36,6 +36,15 @@ static char dcim_dir[FIO_MAX_PATH_LENGTH];
 /* only enable if needed */
 CONFIG_INT("cf.workaround", cf_card_workaround, 0);
 
+/* card write speed measured by the bench module's card benchmark, in 0.01 MB/s
+ * (MB = 1048576 bytes, as mlv_lite counts); 0 = not measured yet.
+ * mlv_lite greys out RAW settings that need more than this. */
+CONFIG_INT("card.bench.write", card_bench_write_speed, 0);
+
+/* the "benchmark your SD card?" question on first opening the ML menu
+ * has been answered (YES or NO); don't ask again */
+CONFIG_INT("card.bench.asked", card_bench_asked, 0);
+
 #if 0
 MENU_UPDATE_FUNC(card_info_display)
 {

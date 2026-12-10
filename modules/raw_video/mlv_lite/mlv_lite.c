@@ -867,6 +867,62 @@ static char* guess_how_many_frames()
     return msg;
 }
 
+/* card write speed from the bench module's card benchmark (src/fio-ml.c),
+ * in 0.01 MB/s with MB = 1048576 bytes, like measured_write_speed; 0 = not measured */
+extern int card_bench_write_speed;
+
+/* data rate (same units) that a width preset + fine value, aspect ratio and
+ * output format would need at the current frame rate; 0 if unknown */
+static int card_speed_needed_for(int res_index, int fine, int aspect, int format)
+{
+    int fps = fps_get_current_x1000();
+    if (!fps || !max_res_x || !max_res_y || format > OUTPUT_10BIT_UNCOMPRESSED)
+    {
+        /* compressed frame sizes vary with the image; no estimate */
+        return 0;
+    }
+
+    int w = MIN(resolution_presets_x[res_index] + fine, max_res_x);
+    int h = calc_res_y(w, max_res_y, aspect_ratio_presets_num[aspect],
+                       aspect_ratio_presets_den[aspect], squeeze_factor);
+    int bpp = bpp_container[format];
+    int size = (VIDF_HDR_SIZE + (w * h * bpp / 8) + 4 + 511) & ~511;
+    return (int)((int64_t) size * fps / 1000 * 100 / (1024 * 1024));
+}
+
+/* data rate the current settings need, same units; 0 if unknown */
+static int card_speed_needed()
+{
+    return card_speed_needed_for(resolution_index_x, res_x_fine, aspect_ratio_index, output_format);
+}
+
+/* grey out a setting that needs more than the benchmarked card can write:
+ * the buffer would fill within seconds */
+static void card_speed_check(struct menu_entry * entry, struct menu_display_info * info)
+{
+    int card = card_bench_write_speed;
+    int need = card_speed_needed();
+    if (card <= 0 || need <= 0)
+    {
+        return;
+    }
+
+    if (need > card)
+    {
+        MENU_SET_WARNING(MENU_WARN_NOT_WORKING,
+            "Needs %d.%d MB/s, card writes %d.%d MB/s. Buffer fills in seconds.",
+            need / 100, (need / 10) % 10, card / 100, (card / 10) % 10
+        );
+    }
+    else if (need > card / 100 * 91)
+    {
+        MENU_SET_WARNING(MENU_WARN_ADVICE,
+            "Needs %d.%d MB/s, close to the card's %d.%d MB/s. May stop after a while.",
+            need / 100, (need / 10) % 10, card / 100, (card / 10) % 10
+        );
+    }
+}
+
 static MENU_UPDATE_FUNC(write_speed_update)
 {
     int fps = fps_get_current_x1000();
@@ -897,6 +953,8 @@ static MENU_UPDATE_FUNC(write_speed_update)
             );
         }
     }
+
+    card_speed_check(entry, info);
 }
 
 /* for lossless compression: on recording start/stop, in standby
@@ -1201,6 +1259,8 @@ static MENU_UPDATE_FUNC(output_format_update)
             MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Lossless 8...12-bit not working in video modes with increased resolution.");
         }
     }
+
+    card_speed_check(entry, info);
 }
 
 static int pre_record_calc_max_frames(int slot_count)

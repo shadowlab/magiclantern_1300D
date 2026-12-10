@@ -6,8 +6,10 @@
  */
 #define CARD_BENCHMARK_FILE "DCIM/bench.tmp"
 
-static void card_benchmark_wr(uint32_t bufsize, int K, int N, int test_length)
+/* returns the write speed in 0.1 MB/s (MB = 1000000 bytes), 0 on error */
+static int card_benchmark_wr(uint32_t bufsize, int K, int N, int test_length)
 {
+    uint32_t write_speed = 0;
     int x = 0;
     static int y = 80;
     if (K == 1)
@@ -43,6 +45,7 @@ static void card_benchmark_wr(uint32_t bufsize, int K, int N, int test_length)
         uint32_t speed = 0;
         if (t0 != t1)
             speed = (((uint64_t)bufsize * times * 10) / 1000) / (t1 - t0);
+        write_speed = speed;
         bmp_printf(FONT_MONO_20, x, y += 20, "Write speed (buffer=%dk):\t %d.%d MB/s\n",
                    bufsize/1024, speed/10, speed % 10);
         DryosDebugMsg(0, 15, "Write speed (buffer=%dk):\t %d.%d MB/s",
@@ -94,6 +97,7 @@ static void card_benchmark_wr(uint32_t bufsize, int K, int N, int test_length)
 
     FIO_RemoveFile(CARD_BENCHMARK_FILE);
     msleep(2000);
+    return write_speed;
 }
 
 static char* print_benchmark_header()
@@ -110,6 +114,9 @@ static char* print_benchmark_header()
     bmp_printf(FONT_MONO_20, 0, 60, mode);
     return mode;
 }
+
+/* card write speed for mlv_lite, in 0.01 MB/s (MB = 1048576 bytes); see src/fio-ml.c */
+extern int card_bench_write_speed;
 
 static void card_benchmark_run(int full_test)
 {
@@ -134,7 +141,14 @@ static void card_benchmark_run(int full_test)
     }
 
     card_benchmark_wr(16*1024*1024, 1, full_test ? 8 : 2, 5000);  /* warm-up test */
-    card_benchmark_wr(16*1024*1024, 2, full_test ? 8 : 2, 5000);
+    int write_speed = card_benchmark_wr(16*1024*1024, 2, full_test ? 8 : 2, 5000);
+
+    /* remember it for mlv_lite's card speed limits, converted from
+     * 0.1 MB/s (MB = 1000000 bytes) to 0.01 MB/s (MB = 1048576 bytes) */
+    if (write_speed > 0)
+    {
+        card_bench_write_speed = (int)((int64_t) write_speed * 10000000 / (1024 * 1024));
+    }
     
     if (full_test)
     {
