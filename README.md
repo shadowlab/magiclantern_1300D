@@ -20,7 +20,7 @@ What this port brings
 - **RAW video:** 10-bit RAW recording with `mlv_lite`, continuous at 960×408,
   and in-camera playback with `mlv_play`.
 - **SD card benchmark:** on first start, ML offers to measure your card and
-  then greys out RAW video settings the card can't keep up with.
+  then marks any RAW video settings the card can't keep up with as yellow text.
 - **3x3 720p:** a `crop_rec` mode with square RAW pixels at
   40 fps, set up automatically.
 - **Automatic builds:** every merged change is built and published as a
